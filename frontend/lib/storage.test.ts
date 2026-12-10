@@ -17,14 +17,20 @@ describe('storage.getUserId / setUserId', () => {
   })
 })
 
-describe('storage.getIgUsername / setIgUsername', () => {
+describe('storage.getEmail / setEmail', () => {
   it('returns null when not set', () => {
-    expect(storage.getIgUsername()).toBeNull()
+    expect(storage.getEmail()).toBeNull()
   })
 
-  it('returns value after setIgUsername', () => {
-    storage.setIgUsername('test_user')
-    expect(storage.getIgUsername()).toBe('test_user')
+  it('returns value after setEmail', () => {
+    storage.setEmail('owner@example.com')
+    expect(storage.getEmail()).toBe('owner@example.com')
+  })
+
+  it('overwrites a previous value', () => {
+    storage.setEmail('first@example.com')
+    storage.setEmail('second@example.com')
+    expect(storage.getEmail()).toBe('second@example.com')
   })
 })
 
@@ -70,14 +76,14 @@ describe('storage.getSchedule / setSchedule / clearSchedule', () => {
 describe('storage.clearAll', () => {
   it('removes all vp_* keys', () => {
     storage.setUserId('abc')
-    storage.setIgUsername('user')
+    storage.setEmail('owner@example.com')
     storage.setAppearancePrompt('prompt')
     storage.setSchedule([{ day: 1 }])
 
     storage.clearAll()
 
     expect(storage.getUserId()).toBeNull()
-    expect(storage.getIgUsername()).toBeNull()
+    expect(storage.getEmail()).toBeNull()
     expect(storage.getAppearancePrompt()).toBe('')
     expect(storage.getSchedule()).toBeNull()
   })

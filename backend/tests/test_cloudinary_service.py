@@ -2,15 +2,12 @@
 Unit tests for cloudinary_service.py
 Mocks httpx — no real Cloudinary calls.
 """
-import os
 import pytest
 import hashlib
 from unittest.mock import AsyncMock, MagicMock, patch
 
-# Ensure env vars are set before importing the module
-os.environ.setdefault("CLOUDINARY_CLOUD_NAME", "test_cloud")
-os.environ.setdefault("CLOUDINARY_API_KEY", "test_api_key")
-os.environ.setdefault("CLOUDINARY_API_SECRET", "test_api_secret")
+# CLOUDINARY_* 由 tests/conftest.py 設定——必須早於任何模組 import，
+# 設在這裡對整套跑來說已經太晚（cloudinary_service 可能已被其他測試先 import）。
 
 
 def _make_mock_response(status_code: int, json_body: dict):
