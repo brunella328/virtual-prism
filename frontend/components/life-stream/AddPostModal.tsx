@@ -7,6 +7,7 @@ interface AddPostModalProps {
   onConfirm: (hint: string, refImage: File | null, contentType: string | null) => void
   onCancel: () => void
   loading: boolean
+  onChatPost?: () => void    // 聊天發文：離開 modal 走問答流程，未傳則不顯示入口
 }
 
 function formatDateLabel(dateStr: string): string {
@@ -14,7 +15,7 @@ function formatDateLabel(dateStr: string): string {
   return d.toLocaleDateString('zh-TW', { month: 'long', day: 'numeric', weekday: 'short' })
 }
 
-export default function AddPostModal({ date, personaContentTypes, onConfirm, onCancel, loading }: AddPostModalProps) {
+export default function AddPostModal({ date, personaContentTypes, onConfirm, onCancel, loading, onChatPost }: AddPostModalProps) {
   const [hint, setHint] = useState('')
   const [refImage, setRefImage] = useState<File | null>(null)
   const [refPreview, setRefPreview] = useState<string | null>(null)
@@ -130,6 +131,22 @@ export default function AddPostModal({ date, personaContentTypes, onConfirm, onC
             取消
           </button>
         </div>
+
+        {onChatPost && (
+          <div className="pt-3 border-t border-gray-100">
+            <button
+              type="button"
+              onClick={onChatPost}
+              disabled={loading}
+              className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-left transition-all hover:border-black hover:bg-gray-50 disabled:opacity-40"
+            >
+              <span className="block text-sm font-medium">💬 聊天發文</span>
+              <span className="block text-xs text-gray-400 mt-0.5">
+                不出圖，由 AI 問答引導你整理成一篇長文
+              </span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )
