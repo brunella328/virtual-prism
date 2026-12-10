@@ -81,11 +81,9 @@ flowchart TD
         C1([Dashboard Page]):::screen
         C2([MonthCalendar Component]):::screen
         C3([Post Detail Panel]):::screen
-        C4([WeekCalendar Component]):::screen
 
         C1 --> C2
         C1 --> C3
-        C1 --> C4
     end
 
     %% ─────────────────────────────────────────────
