@@ -179,3 +179,46 @@ describe('原有排程流程（迴歸）', () => {
     expect(mocks.back).toHaveBeenCalledTimes(1)
   })
 })
+
+/**
+ * Sub-task: brunella328/my-first-business#605
+ *
+ * 這裡鎖的是「頁面不得再承諾它做不到的事」。
+ * IG 整合已於 f7789a0 整個移除，而且從來就沒有自動發布者——
+ * main.py 的背景排程器只有備份與 session 清理。
+ * 排程只是把貼文寫進內容日曆，發布是使用者自己用 Web Share 做的。
+ */
+describe('排程說明文案不得承諾做不到的事（#605）', () => {
+  it('整頁不出現 Instagram', async () => {
+    await renderPage()
+    expect(document.body.textContent).not.toMatch(/Instagram/i)
+  })
+
+  it('整頁不出現 IG', async () => {
+    await renderPage()
+    // 用字界避免誤判（例如中文裡湊巧相鄰的字母）
+    expect(document.body.textContent).not.toMatch(/\bIG\b/)
+  })
+
+  it('不以肯定句承諾自動發布', async () => {
+    await renderPage()
+    const text = document.body.textContent ?? ''
+    // 只抓承諾的句式。文案本身會出現「系統不會自動發布」，
+    // 單純比對「自動發布」會把否認也一起判成違規，
+    // 所以用否定後向斷言排除前面帶「不」的情形。
+    expect(text).not.toMatch(/(?<!不)會自動發布/)
+    expect(text).not.toMatch(/自動發布到/)
+  })
+
+  it('說明排程後貼文會進內容日曆', async () => {
+    await renderPage()
+    expect(screen.getByText(/排進內容日曆/)).toBeTruthy()
+  })
+
+  it('明確告知需自行分享', async () => {
+    await renderPage()
+    const text = screen.getByText(/排進內容日曆/).textContent ?? ''
+    expect(text).toMatch(/不會自動發布/)
+    expect(text).toMatch(/分享/)
+  })
+})
