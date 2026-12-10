@@ -595,6 +595,7 @@ function DashboardInner() {
           loading={addPostLoading}
           onConfirm={(hint, refImage, contentType) => handleAddPost(hint, refImage, contentType)}
           onCancel={() => setAddPostDate(null)}
+          onChatPost={() => router.push('/chat-post/new')}
         />
       )}
 
