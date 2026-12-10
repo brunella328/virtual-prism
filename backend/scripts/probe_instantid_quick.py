@@ -3,7 +3,18 @@ InstantID 快速參數測試（選項 B - 修正版）
 場景：咖啡廳
 使用與 POC 驗證一致的 REALISM_V7_CASUAL prompt
 測試 3 個 controlnet_conditioning_scale 參數：0.6, 0.8, 1.0
-共 3 張圖，預估費用 ~$0.11
+共 3 張圖，會產生 Replicate 費用。
+
+⚠️ 已淘汰 — InstantID 於 2026-02-27 停用
+   comfyui_service.py:8「InstantID 淘汰：AI 感太重，人臉過度平滑」，
+   改用 flux-kontext-max 取代。這支腳本探測的是已不再使用的模型路徑，
+   跑它只會花錢驗證一個已經做出的決定。保留僅供歷史參考。
+   現行的真實感掃描請用 sweep_realism_params.py。
+
+⚠️ 這不是自動化測試，不要讓 pytest 收集它。
+   會呼叫 Replicate 真的生圖、需要 REPLICATE_API_TOKEN、打外部網路。
+   檔名與函式名刻意避開 test_*（brunella328/my-first-business#609）。
+   參見 tests/test_no_stray_test_files.py 與 pytest.ini。
 """
 import asyncio
 import json
@@ -79,7 +90,7 @@ async def _poll(client, url, headers, timeout=120):
     return None
 
 
-async def test_param(param: float, output_dir: str) -> dict:
+async def run_param(param: float, output_dir: str) -> dict:
     headers = {
         "Authorization": f"Bearer {REPLICATE_API_TOKEN}",
         "Content-Type": "application/json",
@@ -136,7 +147,7 @@ async def run():
 
     results = []
     for i, param in enumerate(PARAMS_TO_TEST):
-        r = await test_param(param, output_dir)
+        r = await run_param(param, output_dir)
         results.append(r)
         if i < len(PARAMS_TO_TEST) - 1:
             await asyncio.sleep(3)
