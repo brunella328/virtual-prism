@@ -9,6 +9,12 @@ os.environ.setdefault("ANTHROPIC_API_KEY",   "test-anthropic-key")
 os.environ.setdefault("REPLICATE_API_TOKEN", "test-replicate-token")
 os.environ.setdefault("DATABASE_URL",        "sqlite:///./test.db")
 
+# cloudinary_service.py 在 import 時就把這三個讀成模組常數，所以必須在這裡設——
+# 設在個別測試檔的頂端會太晚：整套跑時其他測試早已先 import 過該模組。
+os.environ.setdefault("CLOUDINARY_CLOUD_NAME",  "test_cloud")
+os.environ.setdefault("CLOUDINARY_API_KEY",     "test_api_key")
+os.environ.setdefault("CLOUDINARY_API_SECRET",  "test_api_secret")
+
 
 @pytest.fixture(scope="session")
 def app():

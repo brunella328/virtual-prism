@@ -1,0 +1,4 @@
+# 測試用依賴（production image 不安裝）
+# 版本對齊本機已驗證可用的組合
+pytest==7.4.3
+pytest-asyncio==0.21.1
