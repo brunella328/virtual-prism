@@ -116,7 +116,7 @@ export default function PublishPage() {
     <main className="min-h-screen bg-gray-950 text-white flex flex-col items-center p-6 pt-12">
       <div className="w-full max-w-2xl">
         <h2 className="text-lg font-semibold mb-1">確認排程</h2>
-        <p className="text-gray-500 text-sm mb-6">選擇發布時間，貼文將由系統自動發布到 Instagram。</p>
+        <p className="text-gray-500 text-sm mb-6">選擇時間後，貼文會排進內容日曆。系統不會自動發布，屆時請到內容頁分享。</p>
 
         {/* 草稿預覽 */}
         <div className="bg-gray-800/60 border border-gray-700 rounded-2xl p-5 mb-6">
