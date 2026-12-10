@@ -8,18 +8,26 @@ import os
 import re
 
 import anthropic
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
 from typing import Optional
 
 from app.api.auth import get_current_user
 from app.models.chat_session import ChatSession
-from app.services.chat_session_storage import save_session, load_session, update_session
+from app.services.chat_session_storage import (
+    save_session,
+    load_session,
+    update_session,
+    delete_session,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 client_anthropic = anthropic.AsyncAnthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+
+# 參考圖上限：與前端提示一致
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
 QUESTION_PROMPT_TEMPLATE = """你是一個專業的寫作教練，擅長幫助社群媒體創作者整理思路、產出真實有共鳴的內容。
 
@@ -274,6 +282,61 @@ async def save_draft(
     return {"session_id": session_id, "status": "saved"}
 
 
+@router.post("/chat-sessions/{session_id}/image")
+async def upload_reference_image(
+    session_id: str,
+    image: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user),
+):
+    """選填的參考圖，作為圖文風格參考（Epic AC5）。"""
+    try:
+        session = load_session(session_id)
+    except (FileNotFoundError, ValueError):
+        raise HTTPException(status_code=404, detail="Session not found")
+    _check_session_owner(session, current_user)
+
+    if not (image.content_type or "").lower().startswith("image/"):
+        raise HTTPException(status_code=422, detail="只接受圖片檔案")
+
+    # 只讀到上限 +1 就停，避免被超大檔案塞爆記憶體
+    data = await image.read(MAX_IMAGE_BYTES + 1)
+    if len(data) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="圖片過大，上限 10 MB")
+    if not data:
+        raise HTTPException(status_code=422, detail="檔案是空的")
+
+    # 與 life_stream.py 走同一條上傳路徑，不另寫一套
+    from app.services.cloudinary_service import upload_file_bytes
+
+    try:
+        image_url = await upload_file_bytes(data, folder="virtual_prism/refs")
+    except Exception as e:
+        logger.error(
+            f"Reference image upload failed for session {session_id}: {type(e).__name__}: {e}"
+        )
+        raise HTTPException(status_code=502, detail="圖片上傳失敗，請稍後再試")
+
+    session.image_url = image_url
+    update_session(session)
+    return {"session_id": session_id, "image_url": image_url}
+
+
+@router.delete("/chat-sessions/{session_id}/image")
+async def delete_reference_image(
+    session_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        session = load_session(session_id)
+    except (FileNotFoundError, ValueError):
+        raise HTTPException(status_code=404, detail="Session not found")
+    _check_session_owner(session, current_user)
+
+    session.image_url = None
+    update_session(session)
+    return {"session_id": session_id, "image_url": None}
+
+
 class PublishRequest(BaseModel):
     final_text: str
     scheduled_at: str  # ISO 8601
@@ -320,8 +383,14 @@ async def publish_draft(
     posts.append(new_post)
     save_schedule(session.persona_id, posts)
 
-    session.status = "published"
-    update_session(session)
+    # AC7：session 結束即清除，不保留對話記錄。
+    # 貼文已寫進排程了，刪不掉不該讓這次 publish 失敗。
+    try:
+        delete_session(session_id)
+    except Exception as e:
+        logger.warning(
+            f"Failed to delete chat session {session_id} after publish: {type(e).__name__}: {e}"
+        )
 
     return {
         "post_id": post_id,

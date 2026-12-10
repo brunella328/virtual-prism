@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
-import { apiGet, apiHeaders } from "@/lib/api";
+import { apiGet, apiHeaders, apiUpload, apiDelete } from "@/lib/api";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -17,11 +17,17 @@ export default function PublishPage() {
   const [fetching, setFetching] = useState(true);
   const [error, setError] = useState("");
 
+  // 參考圖（選填，Epic AC5）
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [imageError, setImageError] = useState("");
+
   // 從 session 讀草稿
   useEffect(() => {
     apiGet(`/api/chat-sessions/${sessionId}/draft`)
       .then((data) => {
         setDraft(data.draft_text ?? "");
+        setImageUrl(data.image_url ?? null);
       })
       .catch(() => setError("無法載入草稿"))
       .finally(() => setFetching(false));
@@ -35,6 +41,39 @@ export default function PublishPage() {
     const iso = tomorrow.toISOString().slice(0, 16);
     setScheduledAt(iso);
   }, []);
+
+  const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";          // 讓同一個檔案能再次選取
+    if (!file) return;
+
+    setUploading(true);
+    setImageError("");
+    try {
+      const form = new FormData();
+      form.append("image", file);
+      const data = await apiUpload(`/api/chat-sessions/${sessionId}/image`, form);
+      setImageUrl(data.image_url);
+    } catch {
+      // 參考圖是選填的，上傳失敗不該擋住排程
+      setImageError("參考圖上傳失敗，可直接排程或稍後再試");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleImageRemove = async () => {
+    setUploading(true);
+    setImageError("");
+    try {
+      await apiDelete(`/api/chat-sessions/${sessionId}/image`);
+      setImageUrl(null);
+    } catch {
+      setImageError("移除失敗，請重試");
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const handlePublish = async () => {
     if (!draft.trim() || !scheduledAt) return;
@@ -83,6 +122,45 @@ export default function PublishPage() {
         <div className="bg-gray-800/60 border border-gray-700 rounded-2xl p-5 mb-6">
           <p className="text-gray-400 text-xs mb-2 uppercase tracking-wide">草稿內容</p>
           <p className="text-white text-sm leading-relaxed whitespace-pre-wrap line-clamp-6">{draft}</p>
+        </div>
+
+        {/* 參考圖（選填） */}
+        <div className="mb-6">
+          <label className="block text-sm font-medium text-gray-300 mb-2">
+            參考圖{" "}
+            <span className="text-gray-500 font-normal">（選填，作為圖文風格參考）</span>
+          </label>
+
+          {imageUrl ? (
+            <div className="flex items-center gap-3 bg-gray-800 border border-gray-700 rounded-xl p-3">
+              <img
+                src={imageUrl}
+                alt="參考圖"
+                className="h-16 w-16 object-cover rounded-lg"
+              />
+              <span className="flex-1 text-xs text-gray-400">已上傳</span>
+              <button
+                onClick={handleImageRemove}
+                disabled={uploading}
+                className="text-xs text-gray-400 hover:text-red-400 disabled:opacity-40"
+              >
+                {uploading ? "處理中…" : "移除 ✕"}
+              </button>
+            </div>
+          ) : (
+            <label className="block cursor-pointer rounded-xl border border-dashed border-gray-700 px-4 py-5 text-center text-sm text-gray-500 transition-colors hover:border-gray-500 hover:bg-gray-800/40">
+              {uploading ? "上傳中…" : "選擇圖片（上限 10 MB）"}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                disabled={uploading}
+                onChange={handleImageSelect}
+              />
+            </label>
+          )}
+
+          {imageError && <p className="mt-2 text-xs text-amber-400">{imageError}</p>}
         </div>
 
         {/* 排程時間選擇 */}

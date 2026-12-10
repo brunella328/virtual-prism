@@ -15,21 +15,26 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.api import genesis, life_stream, image, poc, auth, chat_sessions
-from app.services import backup_service
+from app.services import backup_service, chat_session_cleanup
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Start periodic backup scheduler as a background task
-    task = asyncio.create_task(backup_service.backup_scheduler())
+    # Periodic background tasks: backups, and purging abandoned chat sessions (AC7)
+    tasks = [
+        asyncio.create_task(backup_service.backup_scheduler()),
+        asyncio.create_task(chat_session_cleanup.cleanup_scheduler()),
+    ]
     yield
-    task.cancel()
-    try:
-        await task
-    except asyncio.CancelledError:
-        pass
+    for task in tasks:
+        task.cancel()
+    for task in tasks:
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(

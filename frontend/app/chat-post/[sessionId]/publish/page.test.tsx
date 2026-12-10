@@ -1,0 +1,181 @@
+/**
+ * Tests — 聊天發文 publish 頁的參考圖上傳
+ *
+ * Epic:     brunella328/virtual-prism#4 — AC5
+ * Sub-task: brunella328/my-first-business#598
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+
+const mocks = vi.hoisted(() => ({
+  push: vi.fn(),
+  back: vi.fn(),
+  apiGet: vi.fn(),
+  apiUpload: vi.fn(),
+  apiDelete: vi.fn(),
+}))
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mocks.push, back: mocks.back }),
+  useParams: () => ({ sessionId: 'sess-1' }),
+}))
+
+vi.mock('@/lib/api', () => ({
+  apiGet: mocks.apiGet,
+  apiUpload: mocks.apiUpload,
+  apiDelete: mocks.apiDelete,
+  apiHeaders: (extra?: Record<string, string>) => ({ ...(extra ?? {}) }),
+}))
+
+import PublishPage from './page'
+
+const IMAGE_URL = 'https://res.cloudinary.com/test_cloud/image/upload/v1/refs/ref.jpg'
+
+function aFile(name = 'ref.jpg', type = 'image/jpeg') {
+  return new File([new Uint8Array([0xff, 0xd8, 0xff])], name, { type })
+}
+
+function fileInput(): HTMLInputElement {
+  const input = document.querySelector('input[type="file"]')
+  if (!input) throw new Error('找不到檔案輸入欄位')
+  return input as HTMLInputElement
+}
+
+/** 等草稿載入完成（fetching 結束後才會渲染表單） */
+async function renderPage() {
+  render(<PublishPage />)
+  await waitFor(() => expect(screen.getByText('確認排程')).toBeTruthy())
+}
+
+beforeEach(() => {
+  mocks.push.mockReset()
+  mocks.back.mockReset()
+  mocks.apiGet.mockReset().mockResolvedValue({ status: 'done', draft_text: '整理好的長文', image_url: null })
+  mocks.apiUpload.mockReset().mockResolvedValue({ image_url: IMAGE_URL })
+  mocks.apiDelete.mockReset().mockResolvedValue({ image_url: null })
+})
+
+afterEach(cleanup)
+
+
+describe('參考圖上傳（AC5）', () => {
+
+  it('顯示選填的上傳區', async () => {
+    await renderPage()
+    expect(screen.getByText(/選擇圖片/)).toBeTruthy()
+    expect(screen.getByText(/選填/)).toBeTruthy()
+  })
+
+  it('上限寫在畫面上', async () => {
+    await renderPage()
+    expect(screen.getByText(/10 MB/)).toBeTruthy()
+  })
+
+  it('選檔後上傳並顯示預覽', async () => {
+    await renderPage()
+    fireEvent.change(fileInput(), { target: { files: [aFile()] } })
+
+    await waitFor(() => {
+      const img = screen.getByAltText('參考圖') as HTMLImageElement
+      expect(img.src).toBe(IMAGE_URL)
+    })
+  })
+
+  it('上傳打到該 session 的 image endpoint，且帶著選到的檔案', async () => {
+    await renderPage()
+    const file = aFile()
+    fireEvent.change(fileInput(), { target: { files: [file] } })
+
+    await waitFor(() => expect(mocks.apiUpload).toHaveBeenCalledTimes(1))
+    const [path, form] = mocks.apiUpload.mock.calls[0]
+    expect(path).toBe('/api/chat-sessions/sess-1/image')
+    expect(form).toBeInstanceOf(FormData)
+    expect((form as FormData).get('image')).toBe(file)
+  })
+
+  it('沒選檔就不上傳', async () => {
+    await renderPage()
+    fireEvent.change(fileInput(), { target: { files: [] } })
+    expect(mocks.apiUpload).not.toHaveBeenCalled()
+  })
+
+  it('載入時還原已存在的參考圖', async () => {
+    mocks.apiGet.mockResolvedValue({ status: 'done', draft_text: '草稿', image_url: IMAGE_URL })
+    await renderPage()
+
+    const img = screen.getByAltText('參考圖') as HTMLImageElement
+    expect(img.src).toBe(IMAGE_URL)
+    expect(screen.queryByText(/選擇圖片/)).toBeNull()
+  })
+
+  it('可移除已上傳的參考圖', async () => {
+    mocks.apiGet.mockResolvedValue({ status: 'done', draft_text: '草稿', image_url: IMAGE_URL })
+    await renderPage()
+
+    fireEvent.click(screen.getByRole('button', { name: /移除/ }))
+
+    await waitFor(() => expect(screen.queryByAltText('參考圖')).toBeNull())
+    expect(mocks.apiDelete).toHaveBeenCalledWith('/api/chat-sessions/sess-1/image')
+    expect(screen.getByText(/選擇圖片/)).toBeTruthy()
+  })
+
+  it('上傳失敗顯示訊息，但不擋住排程', async () => {
+    mocks.apiUpload.mockRejectedValue(new Error('API Error: 502'))
+    await renderPage()
+
+    fireEvent.change(fileInput(), { target: { files: [aFile()] } })
+
+    await waitFor(() => expect(screen.getByText(/參考圖上傳失敗/)).toBeTruthy())
+    const publish = screen.getByRole('button', { name: /確認排程/ }) as HTMLButtonElement
+    expect(publish.disabled).toBe(false)
+  })
+
+  it('上傳失敗後不顯示預覽', async () => {
+    mocks.apiUpload.mockRejectedValue(new Error('API Error: 413'))
+    await renderPage()
+
+    fireEvent.change(fileInput(), { target: { files: [aFile()] } })
+
+    await waitFor(() => expect(screen.getByText(/參考圖上傳失敗/)).toBeTruthy())
+    expect(screen.queryByAltText('參考圖')).toBeNull()
+  })
+
+  it('移除失敗顯示訊息且保留原圖', async () => {
+    mocks.apiGet.mockResolvedValue({ status: 'done', draft_text: '草稿', image_url: IMAGE_URL })
+    mocks.apiDelete.mockRejectedValue(new Error('API Error: 500'))
+    await renderPage()
+
+    fireEvent.click(screen.getByRole('button', { name: /移除/ }))
+
+    await waitFor(() => expect(screen.getByText(/移除失敗/)).toBeTruthy())
+    expect(screen.getByAltText('參考圖')).toBeTruthy()
+  })
+})
+
+
+describe('原有排程流程（迴歸）', () => {
+
+  it('載入草稿內容', async () => {
+    await renderPage()
+    expect(screen.getByText('整理好的長文')).toBeTruthy()
+  })
+
+  it('草稿為空時不能排程', async () => {
+    mocks.apiGet.mockResolvedValue({ status: 'done', draft_text: '', image_url: null })
+    await renderPage()
+    const publish = screen.getByRole('button', { name: /確認排程/ }) as HTMLButtonElement
+    expect(publish.disabled).toBe(true)
+  })
+
+  it('草稿載入失敗顯示錯誤', async () => {
+    mocks.apiGet.mockRejectedValue(new Error('API Error: 404'))
+    await renderPage()
+    expect(screen.getByText(/無法載入草稿/)).toBeTruthy()
+  })
+
+  it('返回編輯呼叫 router.back', async () => {
+    await renderPage()
+    fireEvent.click(screen.getByRole('button', { name: /返回編輯/ }))
+    expect(mocks.back).toHaveBeenCalledTimes(1)
+  })
+})
