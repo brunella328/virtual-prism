@@ -603,10 +603,27 @@ class TestPublishDraft:
         assert body["status"] == "scheduled"
         assert body["scheduled_at"] == "2026-12-20T10:30:00"
 
-    def test_marks_the_session_published(self, as_logged_in_user, tmp_sessions, tmp_schedules):
+    def test_deletes_the_session(self, as_logged_in_user, tmp_sessions, tmp_schedules):
+        """AC7：session 結束即清除，不保留對話記錄。"""
         session = _store(status="done")
         client.post(f"/api/chat-sessions/{session.id}/publish", json=self.PAYLOAD)
-        assert _reload(session.id).status == "published"
+        assert not (tmp_sessions / f"{session.id}.json").exists()
+
+    def test_draft_is_unreachable_after_publish(self, as_logged_in_user, tmp_sessions, tmp_schedules):
+        session = _store(status="done")
+        client.post(f"/api/chat-sessions/{session.id}/publish", json=self.PAYLOAD)
+        assert client.get(f"/api/chat-sessions/{session.id}/draft").status_code == 404
+
+    def test_publish_still_succeeds_when_deletion_fails(self, as_logged_in_user, tmp_sessions, tmp_schedules):
+        """貼文已寫進排程，刪不掉不該讓 publish 失敗。"""
+        from app.services.schedule_storage import load_schedule
+        session = _store(status="done")
+
+        with patch("app.api.chat_sessions.delete_session", side_effect=OSError("disk on fire")):
+            res = client.post(f"/api/chat-sessions/{session.id}/publish", json=self.PAYLOAD)
+
+        assert res.status_code == 200
+        assert len(load_schedule(session.persona_id)) == 1
 
     def test_keeps_existing_scheduled_posts(self, as_logged_in_user, tmp_sessions, tmp_schedules):
         from app.services.schedule_storage import load_schedule, save_schedule
@@ -654,3 +671,182 @@ class TestPublishDraft:
         res = client.post(f"/api/chat-sessions/{session.id}/publish", json=self.PAYLOAD)
         assert res.status_code == 403
         assert load_schedule(session.persona_id) == []
+
+
+# ── AC5: 參考圖上傳 ───────────────────────────────────────────────────────────
+
+def _patch_upload(**kwargs):
+    """endpoint 在函式內 import，所以 patch 原始出處。"""
+    return patch("app.services.cloudinary_service.upload_file_bytes", new=AsyncMock(**kwargs))
+
+
+CLOUDINARY_URL = "https://res.cloudinary.com/test_cloud/image/upload/v1/refs/ref.jpg"
+JPEG = ("ref.jpg", b"\xff\xd8\xff\xe0 fake jpeg bytes", "image/jpeg")
+
+
+class TestUploadReferenceImage:
+
+    def test_stores_the_returned_url_on_the_session(self, as_logged_in_user, tmp_sessions):
+        session = _store()
+        with _patch_upload(return_value=CLOUDINARY_URL):
+            res = client.post(f"/api/chat-sessions/{session.id}/image", files={"image": JPEG})
+
+        assert res.status_code == 200
+        assert res.json() == {"session_id": session.id, "image_url": CLOUDINARY_URL}
+        assert _reload(session.id).image_url == CLOUDINARY_URL
+
+    def test_uploads_into_the_shared_refs_folder(self, as_logged_in_user, tmp_sessions):
+        """與 life_stream 走同一條上傳路徑、同一個資料夾。"""
+        session = _store()
+        mock = AsyncMock(return_value=CLOUDINARY_URL)
+        with patch("app.services.cloudinary_service.upload_file_bytes", new=mock):
+            client.post(f"/api/chat-sessions/{session.id}/image", files={"image": JPEG})
+
+        assert mock.await_args.kwargs["folder"] == "virtual_prism/refs"
+        assert mock.await_args.args[0] == JPEG[1]
+
+    @pytest.mark.parametrize("upload", [
+        ("note.txt", b"just text", "text/plain"),
+        ("evil.pdf", b"%PDF-1.4", "application/pdf"),
+        ("script.svg", b"<svg onload=alert(1)>", "text/html"),
+    ])
+    def test_rejects_non_image_content_types(self, as_logged_in_user, tmp_sessions, upload):
+        session = _store()
+        with _patch_upload(return_value=CLOUDINARY_URL) as mock:
+            res = client.post(f"/api/chat-sessions/{session.id}/image", files={"image": upload})
+        assert res.status_code == 422
+        mock.assert_not_awaited()
+        assert _reload(session.id).image_url is None
+
+    def test_rejects_oversized_files(self, as_logged_in_user, tmp_sessions, monkeypatch):
+        import app.api.chat_sessions as mod
+        monkeypatch.setattr(mod, "MAX_IMAGE_BYTES", 16)
+        session = _store()
+
+        with _patch_upload(return_value=CLOUDINARY_URL) as mock:
+            res = client.post(
+                f"/api/chat-sessions/{session.id}/image",
+                files={"image": ("big.jpg", b"x" * 64, "image/jpeg")},
+            )
+
+        assert res.status_code == 413
+        mock.assert_not_awaited()
+
+    def test_accepts_a_file_exactly_at_the_limit(self, as_logged_in_user, tmp_sessions, monkeypatch):
+        import app.api.chat_sessions as mod
+        monkeypatch.setattr(mod, "MAX_IMAGE_BYTES", 16)
+        session = _store()
+
+        with _patch_upload(return_value=CLOUDINARY_URL):
+            res = client.post(
+                f"/api/chat-sessions/{session.id}/image",
+                files={"image": ("exact.jpg", b"x" * 16, "image/jpeg")},
+            )
+
+        assert res.status_code == 200
+
+    def test_rejects_an_empty_file(self, as_logged_in_user, tmp_sessions):
+        session = _store()
+        with _patch_upload(return_value=CLOUDINARY_URL) as mock:
+            res = client.post(
+                f"/api/chat-sessions/{session.id}/image",
+                files={"image": ("empty.jpg", b"", "image/jpeg")},
+            )
+        assert res.status_code == 422
+        mock.assert_not_awaited()
+
+    def test_upload_failure_returns_502_and_leaves_session_untouched(self, as_logged_in_user, tmp_sessions):
+        session = _store()
+        with _patch_upload(side_effect=RuntimeError("Cloudinary 上傳失敗：HTTP 500")):
+            res = client.post(f"/api/chat-sessions/{session.id}/image", files={"image": JPEG})
+
+        assert res.status_code == 502
+        assert _reload(session.id).image_url is None
+
+    def test_upload_failure_does_not_leak_internals(self, as_logged_in_user, tmp_sessions):
+        session = _store()
+        with _patch_upload(side_effect=RuntimeError("api_key=secret-cloudinary-key")):
+            res = client.post(f"/api/chat-sessions/{session.id}/image", files={"image": JPEG})
+        assert "secret-cloudinary-key" not in res.text
+
+    def test_missing_session_returns_404(self, as_logged_in_user, tmp_sessions):
+        with _patch_upload(return_value=CLOUDINARY_URL) as mock:
+            res = client.post(f"/api/chat-sessions/{uuid.uuid4()}/image", files={"image": JPEG})
+        assert res.status_code == 404
+        mock.assert_not_awaited()
+
+    def test_malformed_session_id_returns_404(self, as_logged_in_user, tmp_sessions):
+        with _patch_upload(return_value=CLOUDINARY_URL):
+            res = client.post("/api/chat-sessions/not-a-uuid/image", files={"image": JPEG})
+        assert res.status_code == 404
+
+    def test_another_users_session_returns_403_without_uploading(self, as_logged_in_user, tmp_sessions):
+        session = _store(user_id=OTHER_USER_UUID)
+        with _patch_upload(return_value=CLOUDINARY_URL) as mock:
+            res = client.post(f"/api/chat-sessions/{session.id}/image", files={"image": JPEG})
+
+        assert res.status_code == 403
+        mock.assert_not_awaited()
+        assert _reload(session.id).image_url is None
+
+    def test_requires_login(self, tmp_sessions):
+        res = client.post(f"/api/chat-sessions/{uuid.uuid4()}/image", files={"image": JPEG})
+        assert res.status_code == 401
+
+    def test_uploaded_image_reaches_the_scheduled_post(self, as_logged_in_user, tmp_sessions, tmp_schedules):
+        """AC5 的終點：參考圖要真的跟著貼文進排程。"""
+        from app.services.schedule_storage import load_schedule
+        session = _store(status="done")
+
+        with _patch_upload(return_value=CLOUDINARY_URL):
+            client.post(f"/api/chat-sessions/{session.id}/image", files={"image": JPEG})
+        client.post(
+            f"/api/chat-sessions/{session.id}/publish",
+            json={"final_text": "最終文字", "scheduled_at": "2026-12-20T10:30:00"},
+        )
+
+        assert load_schedule(session.persona_id)[0]["image_url"] == CLOUDINARY_URL
+
+    def test_image_is_visible_through_the_draft_endpoint(self, as_logged_in_user, tmp_sessions):
+        session = _store()
+        with _patch_upload(return_value=CLOUDINARY_URL):
+            client.post(f"/api/chat-sessions/{session.id}/image", files={"image": JPEG})
+
+        body = client.get(f"/api/chat-sessions/{session.id}/draft").json()
+        assert body["image_url"] == CLOUDINARY_URL
+
+
+class TestDeleteReferenceImage:
+
+    def test_clears_the_image_url(self, as_logged_in_user, tmp_sessions):
+        session = _store(image_url=CLOUDINARY_URL)
+        res = client.delete(f"/api/chat-sessions/{session.id}/image")
+
+        assert res.status_code == 200
+        assert res.json()["image_url"] is None
+        assert _reload(session.id).image_url is None
+
+    def test_is_idempotent(self, as_logged_in_user, tmp_sessions):
+        session = _store(image_url=None)
+        assert client.delete(f"/api/chat-sessions/{session.id}/image").status_code == 200
+
+    def test_keeps_the_rest_of_the_session(self, as_logged_in_user, tmp_sessions):
+        session = _store(image_url=CLOUDINARY_URL, draft_text="草稿", status="done")
+        client.delete(f"/api/chat-sessions/{session.id}/image")
+
+        reloaded = _reload(session.id)
+        assert reloaded.draft_text == "草稿"
+        assert reloaded.status == "done"
+        assert reloaded.answers == session.answers
+
+    def test_missing_session_returns_404(self, as_logged_in_user, tmp_sessions):
+        assert client.delete(f"/api/chat-sessions/{uuid.uuid4()}/image").status_code == 404
+
+    def test_another_users_session_returns_403(self, as_logged_in_user, tmp_sessions):
+        session = _store(user_id=OTHER_USER_UUID, image_url=CLOUDINARY_URL)
+        res = client.delete(f"/api/chat-sessions/{session.id}/image")
+        assert res.status_code == 403
+        assert _reload(session.id).image_url == CLOUDINARY_URL
+
+    def test_requires_login(self, tmp_sessions):
+        assert client.delete(f"/api/chat-sessions/{uuid.uuid4()}/image").status_code == 401

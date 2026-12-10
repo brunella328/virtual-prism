@@ -7,8 +7,10 @@ Sub-task: brunella328/my-first-business#591
 No external services needed — storage is redirected to tmp_path.
 """
 import json
+import os
+import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from pydantic import ValidationError
@@ -211,3 +213,156 @@ class TestUpdateSession:
         save_session(second)
         assert load_session(first.id).topic == "話題 A"
         assert load_session(second.id).topic == "話題 B"
+
+
+# ── AC7: 清除機制 ─────────────────────────────────────────────────────────────
+
+def _hours_ago(hours: float) -> str:
+    """created_at 由 datetime.utcnow().isoformat() 產生，這裡對齊同一基準。"""
+    return (datetime.utcnow() - timedelta(hours=hours)).isoformat()
+
+
+class TestDeleteSession:
+
+    def test_removes_the_file_and_reports_success(self, tmp_sessions):
+        from app.services.chat_session_storage import save_session, delete_session
+        session = _session()
+        save_session(session)
+
+        assert delete_session(session.id) is True
+        assert not (tmp_sessions / f"{session.id}.json").exists()
+
+    def test_deleted_session_can_no_longer_be_loaded(self, tmp_sessions):
+        from app.services.chat_session_storage import save_session, load_session, delete_session
+        session = _session()
+        save_session(session)
+        delete_session(session.id)
+
+        with pytest.raises(FileNotFoundError):
+            load_session(session.id)
+
+    def test_missing_file_is_not_an_error(self, tmp_sessions):
+        from app.services.chat_session_storage import delete_session
+        assert delete_session(str(uuid.uuid4())) is False
+
+    @pytest.mark.parametrize("bad_id", ["../../etc/passwd", "not-a-uuid", ""])
+    def test_malformed_id_is_rejected(self, tmp_sessions, bad_id):
+        from app.services.chat_session_storage import delete_session
+        with pytest.raises(ValueError):
+            delete_session(bad_id)
+
+    def test_other_sessions_are_untouched(self, tmp_sessions):
+        from app.services.chat_session_storage import save_session, load_session, delete_session
+        keep, drop = _session(topic="留著"), _session(topic="刪掉")
+        save_session(keep)
+        save_session(drop)
+
+        delete_session(drop.id)
+
+        assert load_session(keep.id).topic == "留著"
+
+
+class TestPurgeExpiredSessions:
+
+    def test_removes_sessions_past_the_ttl(self, tmp_sessions):
+        from app.services.chat_session_storage import save_session, purge_expired_sessions
+        old = _session(created_at=_hours_ago(48))
+        save_session(old)
+
+        assert purge_expired_sessions(24) == 1
+        assert not (tmp_sessions / f"{old.id}.json").exists()
+
+    def test_keeps_sessions_within_the_ttl(self, tmp_sessions):
+        from app.services.chat_session_storage import save_session, purge_expired_sessions
+        fresh = _session(created_at=_hours_ago(1))
+        save_session(fresh)
+
+        assert purge_expired_sessions(24) == 0
+        assert (tmp_sessions / f"{fresh.id}.json").exists()
+
+    def test_purges_only_the_expired_ones(self, tmp_sessions):
+        from app.services.chat_session_storage import save_session, purge_expired_sessions
+        fresh = _session(created_at=_hours_ago(2))
+        stale_a = _session(created_at=_hours_ago(30))
+        stale_b = _session(created_at=_hours_ago(99))
+        for sess in (fresh, stale_a, stale_b):
+            save_session(sess)
+
+        assert purge_expired_sessions(24) == 2
+        assert (tmp_sessions / f"{fresh.id}.json").exists()
+        assert not (tmp_sessions / f"{stale_a.id}.json").exists()
+        assert not (tmp_sessions / f"{stale_b.id}.json").exists()
+
+    def test_exactly_at_the_ttl_is_purged(self, tmp_sessions):
+        from app.services.chat_session_storage import save_session, purge_expired_sessions
+        session = _session(created_at=_hours_ago(24.001))
+        save_session(session)
+        assert purge_expired_sessions(24) == 1
+
+    def test_missing_directory_returns_zero(self, tmp_sessions):
+        from app.services.chat_session_storage import purge_expired_sessions
+        assert not tmp_sessions.exists()
+        assert purge_expired_sessions(24) == 0
+
+    def test_empty_directory_returns_zero(self, tmp_sessions):
+        from app.services.chat_session_storage import save_session, delete_session, purge_expired_sessions
+        session = _session()
+        save_session(session)
+        delete_session(session.id)
+        assert purge_expired_sessions(24) == 0
+
+    def test_non_json_files_are_ignored(self, tmp_sessions):
+        from app.services.chat_session_storage import save_session, purge_expired_sessions
+        save_session(_session(created_at=_hours_ago(1)))
+        stray = tmp_sessions / "README.txt"
+        stray.write_text("not a session", encoding="utf-8")
+        os.utime(stray, (time.time() - 99 * 3600, time.time() - 99 * 3600))
+
+        assert purge_expired_sessions(24) == 0
+        assert stray.exists()
+
+    def test_corrupt_file_is_purged_by_mtime_when_old(self, tmp_sessions):
+        """壞掉的 session 檔沒有價值，不該因為讀不到 created_at 就永久留著。"""
+        from app.services.chat_session_storage import purge_expired_sessions
+        tmp_sessions.mkdir(parents=True, exist_ok=True)
+        corrupt = tmp_sessions / f"{uuid.uuid4()}.json"
+        corrupt.write_text("{not valid json", encoding="utf-8")
+        old = time.time() - 99 * 3600
+        os.utime(corrupt, (old, old))
+
+        assert purge_expired_sessions(24) == 1
+        assert not corrupt.exists()
+
+    def test_corrupt_file_is_kept_while_recent(self, tmp_sessions):
+        from app.services.chat_session_storage import purge_expired_sessions
+        tmp_sessions.mkdir(parents=True, exist_ok=True)
+        corrupt = tmp_sessions / f"{uuid.uuid4()}.json"
+        corrupt.write_text("{not valid json", encoding="utf-8")
+
+        assert purge_expired_sessions(24) == 0
+        assert corrupt.exists()
+
+    def test_missing_created_at_falls_back_to_mtime(self, tmp_sessions):
+        from app.services.chat_session_storage import purge_expired_sessions
+        tmp_sessions.mkdir(parents=True, exist_ok=True)
+        path = tmp_sessions / f"{uuid.uuid4()}.json"
+        path.write_text(json.dumps({"persona_id": "p1", "topic": "沒有 created_at"}), encoding="utf-8")
+        old = time.time() - 99 * 3600
+        os.utime(path, (old, old))
+
+        assert purge_expired_sessions(24) == 1
+
+    def test_one_bad_file_does_not_stop_the_sweep(self, tmp_sessions):
+        """單一檔案出錯不該讓整批清掃失敗。"""
+        from app.services.chat_session_storage import save_session, purge_expired_sessions
+        stale = _session(created_at=_hours_ago(50))
+        save_session(stale)
+
+        directory_shaped_like_a_session = tmp_sessions / f"{uuid.uuid4()}.json"
+        directory_shaped_like_a_session.mkdir()      # unlink() 會對目錄丟 OSError
+
+        removed = purge_expired_sessions(24)
+
+        assert removed == 1
+        assert not (tmp_sessions / f"{stale.id}.json").exists()
+        assert directory_shaped_like_a_session.exists()
