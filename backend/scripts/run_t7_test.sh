@@ -3,6 +3,9 @@
 
 echo "🐺 T7 - InstantID 參數測試"
 echo "=========================================="
+echo "⚠️  InstantID 已於 2026-02-27 淘汰，改用 flux-kontext-max。"
+echo "⚠️  這支探測的是已不再使用的模型路徑，跑它只會花錢驗證既有決定。"
+echo "⚠️  現行的真實感掃描請用 scripts/sweep_realism_params.py。"
 echo ""
 
 # 切換到 backend 目錄
@@ -23,5 +26,5 @@ fi
 echo "✅ 環境檢查通過"
 echo ""
 
-# 執行測試
-python scripts/test_instantid_quick.py
+# 執行探測腳本
+python scripts/probe_instantid_quick.py

@@ -8,6 +8,11 @@ flux-kontext-max 人臉一致性測試
 - 場景 3：辦公室（office）
 
 使用 REFERENCE_FACE_URL 作為基礎臉孔
+
+⚠️ 這不是自動化測試，不要讓 pytest 收集它。
+   會呼叫 Replicate 真的生圖、需要 REPLICATE_API_TOKEN、打外部網路。
+   檔名與函式名刻意避開 test_*（brunella328/my-first-business#609）。
+   參見 tests/test_no_stray_test_files.py 與 pytest.ini。
 """
 import asyncio
 import json
@@ -82,7 +87,7 @@ async def _poll(client, url, headers, timeout=180):
     return None
 
 
-async def test_scene(scene_name: str, prompt: str, output_dir: str) -> dict:
+async def run_scene(scene_name: str, prompt: str, output_dir: str) -> dict:
     headers = {
         "Authorization": f"Bearer {REPLICATE_API_TOKEN}",
         "Content-Type": "application/json",
@@ -155,7 +160,7 @@ async def run():
 
     results = []
     for i, (scene_name, prompt) in enumerate(SCENES):
-        r = await test_scene(scene_name, prompt, output_dir)
+        r = await run_scene(scene_name, prompt, output_dir)
         results.append(r)
         if i < len(SCENES) - 1:
             print(f"  ⏱ 等 10s 避免 rate limit...")
