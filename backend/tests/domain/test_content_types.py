@@ -386,3 +386,59 @@ class TestContentTypeEndToEndFlow:
         finally:
             # 清理测试数据
             delete_persona(persona_id)
+
+
+# ---------------------------------------------------------------------------
+# Domain: 週期排程器不會自動產出聊天發文
+# Epic brunella328/virtual-prism#4 範圍：「週期排程器守衛（不自動生成聊天文）」
+# ---------------------------------------------------------------------------
+
+class TestChatPostIsNotASchedulableContentType:
+    """
+    守衛不是另寫一段檢查，而是既有的允許清單本來就不含 chat_post：
+
+    - PersonaCard 驗證 content_types（app/models/persona.py）
+    - POST /api/life-stream/generate-post 驗證傳入的 content_type
+    - 週期排程產出時的 content_type 只能來自這兩個來源
+      （life_stream_service.generate_single_post 取 persona.content_types[0]）
+
+    這組測試把那個不變量鎖住：若有人把 chat_post 加進允許清單，
+    排程器就會開始自動生成聊天文，與 Epic 設計相反，這裡會先紅。
+    """
+
+    def test_persona_rejects_chat_post_as_a_content_type(self):
+        with pytest.raises(ValueError):
+            PersonaCard(
+                name="測試",
+                occupation="工程師",
+                personality_tags=["技術"],
+                speech_pattern="簡潔",
+                values=["創新"],
+                weekly_lifestyle="忙碌",
+                content_types=["chat_post"],
+            )
+
+    def test_persona_rejects_chat_post_mixed_with_valid_types(self):
+        with pytest.raises(ValueError):
+            PersonaCard(
+                name="測試",
+                occupation="工程師",
+                personality_tags=["技術"],
+                speech_pattern="簡潔",
+                values=["創新"],
+                weekly_lifestyle="忙碌",
+                content_types=["educational", "chat_post"],
+            )
+
+    def test_chat_post_has_no_schedulable_style_definition(self):
+        """沒有風格定義，排程產出的 prompt 就不會有聊天發文這個類型。"""
+        assert "chat_post" not in life_stream_service.CONTENT_TYPE_STYLES
+
+    def test_schedulable_types_are_exactly_the_five(self):
+        assert set(life_stream_service.CONTENT_TYPE_STYLES) == {
+            "educational",
+            "entertainment",
+            "promotional",
+            "engagement",
+            "personal_story",
+        }
