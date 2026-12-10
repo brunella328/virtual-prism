@@ -35,14 +35,36 @@ interface MonthCalendarProps {
 
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
 
-const STATUS_DOT: Record<string, string> = {
-  draft: 'bg-gray-400',
-  approved: 'bg-green-500',
-  scheduled: 'bg-purple-500',
-  published: 'bg-blue-500',
-  rejected: 'bg-red-400',
-  regenerating: 'bg-yellow-400',
-  failed: 'bg-red-600',
+/**
+ * 狀態的顏色與標籤——圖例與色點都從這裡產生，是唯一來源。
+ *
+ * 先前圖例與顏色對應各寫一份，於是漂移成：圖例列著永遠不會出現的
+ * 「已核准」(approved) 和「已發布」(published)，而真正會出現的 shared
+ * 沒有顏色、掉進灰色 fallback，使得已分享的貼文和草稿長得一模一樣。
+ *
+ * 這裡只列實際會被寫入的狀態（盤過每個寫入端）：
+ *   draft        life_stream_service、dashboard 重繪結束
+ *   scheduled    api/chat_sessions.py 的 publish 端點
+ *   shared       dashboard 的 Web Share 成功後
+ *   regenerating dashboard 重繪進行中
+ * 其餘（approved / published / rejected / failed）無任何寫入端，
+ * 系統也沒有自動發布機制，故不列。要新增狀態就加在這裡，圖例會自動跟上。
+ *
+ * 標籤沿用 dashboard 的 STATUS_LABEL 詞彙，避免兩處叫法不同。
+ */
+const STATUS_STYLE = {
+  draft:        { label: '草稿',   dot: 'bg-gray-400' },
+  scheduled:    { label: '已排程', dot: 'bg-purple-500' },
+  shared:       { label: '已分享', dot: 'bg-blue-500' },
+  regenerating: { label: '重繪中', dot: 'bg-yellow-400' },
+} as const satisfies Record<string, { label: string; dot: string }>
+
+export const STATUS_LEGEND = Object.entries(STATUS_STYLE).map(
+  ([status, { label, dot }]) => ({ status, label, color: dot }),
+)
+
+function statusDot(status: string): string {
+  return STATUS_STYLE[status as keyof typeof STATUS_STYLE]?.dot ?? 'bg-gray-400'
 }
 
 function toDateStr(year: number, month: number, day: number): string {
@@ -193,7 +215,7 @@ export default function MonthCalendar({ schedule, onAddPost, onSelectPost, focus
                         </div>
                       )}
                       {/* Status dot */}
-                      <span className={`absolute bottom-0.5 right-0.5 w-1.5 h-1.5 rounded-full ${STATUS_DOT[post.status] ?? 'bg-gray-400'}`} />
+                      <span className={`absolute bottom-0.5 right-0.5 w-1.5 h-1.5 rounded-full ${statusDot(post.status)}`} />
                     </div>
                   ))}
                 </div>
@@ -212,12 +234,7 @@ export default function MonthCalendar({ schedule, onAddPost, onSelectPost, focus
 
       {/* Legend */}
       <div className="flex gap-4 text-xs text-gray-400 pt-1">
-        {[
-          { label: '草稿', color: 'bg-gray-400' },
-          { label: '已核准', color: 'bg-green-500' },
-          { label: '待發布', color: 'bg-purple-500' },
-          { label: '已發布', color: 'bg-blue-500' },
-        ].map(({ label, color }) => (
+        {STATUS_LEGEND.map(({ label, color }) => (
           <div key={label} className="flex items-center gap-1">
             <span className={`w-2 h-2 rounded-full inline-block ${color}`} />
             {label}
