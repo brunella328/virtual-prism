@@ -1,18 +1,71 @@
 flowchart TD
 
-    %% ⚠️ Coming Soon — 聊天發文 (Chat-to-Post) flow is not yet implemented.
-
     classDef screen   fill:#7c3aed,color:#fff,stroke:#5b21b6,rx:8
     classDef api      fill:#1d4ed8,color:#fff,stroke:#1e3a8a,rx:4
     classDef ext      fill:#d97706,color:#fff,stroke:#92400e,rx:4
     classDef store    fill:#15803d,color:#fff,stroke:#14532d,rx:4
-    classDef soon     fill:#9ca3af,color:#fff,stroke:#6b7280,rx:4,stroke-dasharray:6 3
 
-    F1([User enters topic]):::soon
-    F2["AI asks clarifying\nquestions"]:::soon
-    F3([User answers]):::soon
-    F4["AI synthesises\nideas"]:::soon
-    F5([Draft edit screen]):::soon
-    F6([Schedule / publish]):::soon
+    F0(["AddPostModal — 💬 聊天發文"]):::screen
 
-    F1 --> F2 --> F3 --> F4 --> F5 --> F6
+    subgraph S1["① 話題 — /chat-post/new"]
+        F1([輸入話題]):::screen
+        F2[POST /api/chat-sessions]:::api
+        F3{{"Claude Haiku\n動態生成 5–10 個引導問題"}}:::ext
+    end
+
+    subgraph S2["② 問答 — /chat-post/:sessionId/questions"]
+        F4([逐題顯示，逐題回答]):::screen
+        F5[GET /api/chat-sessions/:session_id]:::api
+        F6[POST /api/chat-sessions/:session_id/answer]:::api
+    end
+
+    subgraph S3["③ 合成與編輯 — /chat-post/:sessionId/synthesize"]
+        F7["POST /api/chat-sessions/:session_id/synthesize\n202，背景執行"]:::api
+        F8{{"Claude Sonnet\n問答 → 300–500 字長文"}}:::ext
+        F9["GET /api/chat-sessions/:session_id/draft\n每 3 秒輪詢"]:::api
+        F10([草稿編輯器]):::screen
+        F11[PATCH /api/chat-sessions/:session_id/draft]:::api
+    end
+
+    subgraph S4["④ 排程 — /chat-post/:sessionId/publish"]
+        F12(["預覽 + 選填參考圖 + 選排程時間"]):::screen
+        F13["POST /api/chat-sessions/:session_id/image\n限圖片檔、10 MB"]:::api
+        F14[DELETE /api/chat-sessions/:session_id/image]:::api
+        F15{{Cloudinary CDN}}:::ext
+        F16[POST /api/chat-sessions/:session_id/publish]:::api
+    end
+
+    ST[("Chat Session JSON\nquestioning → synthesizing → done / error")]:::store
+    SCH[("Schedule JSON Store\nstatus: scheduled, content_type: chat_post")]:::store
+    DEL["刪除 session\n不保留對話記錄"]:::api
+    CLEAN["cleanup_scheduler\n每 6 小時清掉超過 24 小時的 session"]:::api
+    DASH([Dashboard]):::screen
+
+    F0 --> F1
+    F1 --> F2
+    F2 --> F3
+    F3 -->|questions| F2
+    F2 -->|建立 session| ST
+    F2 --> F4
+    F4 --> F5
+    F4 -->|每答一題| F6
+    F6 --> ST
+    F4 -->|最後一題答完| F7
+    F7 --> F8
+    F8 -->|draft_text| ST
+    F9 -->|"status = done"| F10
+    F9 -->|"status = error → 顯示錯誤訊息"| F10
+    ST --> F9
+    F10 -->|儲存編輯| F11
+    F11 --> ST
+    F11 --> F12
+    F12 -.->|選填| F13
+    F13 --> F15
+    F15 -->|image_url| ST
+    F12 -.->|移除| F14
+    F12 -->|"final_text + scheduled_at"| F16
+    F16 -->|寫入貼文| SCH
+    F16 --> DEL
+    DEL --> ST
+    CLEAN -.->|使用者中途離開的 session| ST
+    F16 --> DASH

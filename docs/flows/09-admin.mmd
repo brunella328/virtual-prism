@@ -1,0 +1,31 @@
+flowchart TD
+
+    %% 沒有 Admin 後台畫面，三個端點都由人工以 HTTP 呼叫。
+
+    classDef screen   fill:#7c3aed,color:#fff,stroke:#5b21b6,rx:8
+    classDef api      fill:#1d4ed8,color:#fff,stroke:#1e3a8a,rx:4
+    classDef ext      fill:#d97706,color:#fff,stroke:#92400e,rx:4
+    classDef store    fill:#15803d,color:#fff,stroke:#14532d,rx:4
+
+    K0(["維運人員 — 手動 HTTP 呼叫"]):::screen
+    KG{X-Api-Key 中介層}
+    K1[POST /api/admin/quota/adjust]:::api
+    K2[POST /api/admin/force-verify]:::api
+    K3[POST /api/admin/backup]:::api
+    K4[(Users JSON Store)]:::store
+    K5["backup_service.run_backup\ntar.gz 整個 data/"]:::api
+    K6[("本機 backups/\n預設保留 7 份")]:::store
+    K7{{"S3 相容儲存\n有設 BACKUP_S3_BUCKET 才上傳"}}:::ext
+    K8["backup_scheduler\n預設每 6 小時"]:::api
+    K9["GET /health\n回報 rate limiter 與備份狀態"]:::api
+
+    K0 --> KG
+    KG -->|key 不符 → 401| K0
+    KG --> K1 & K2 & K3
+    K1 -->|"add：posts_generated 減去額度\nreset：歸零"| K4
+    K2 -->|"email_verified = true\n並回傳 JWT cookie"| K4
+    K3 --> K5
+    K8 --> K5
+    K5 --> K6
+    K5 -.-> K7
+    K9 -.->|讀取狀態| K5

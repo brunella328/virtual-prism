@@ -4,21 +4,28 @@ flowchart TD
     classDef api      fill:#1d4ed8,color:#fff,stroke:#1e3a8a,rx:4
     classDef ext      fill:#d97706,color:#fff,stroke:#92400e,rx:4
     classDef store    fill:#15803d,color:#fff,stroke:#14532d,rx:4
-    classDef soon     fill:#9ca3af,color:#fff,stroke:#6b7280,rx:4,stroke-dasharray:6 3
 
     G1([Post Detail Panel]):::screen
-    G2[PATCH /schedule/:id/:post_id/status]:::api
-    G3[PATCH /schedule/:id/:post_id/content]:::api
+    G3[PATCH /api/life-stream/schedule/:persona_id/:post_id/content]:::api
     G4[POST /api/life-stream/regenerate/:content_id]:::api
-    G5[POST /api/image/generate]:::api
-    G6[POST /api/image/retest]:::api
-    G7{{Hive AI Detector}}:::ext
+    G8[PATCH /api/life-stream/schedule/:persona_id/:post_id/image]:::api
     E5_ref[comfyui_service.build_realism_prompt]:::api
+    G9{{Replicate}}:::ext
+    G10[(Schedule JSON Store)]:::store
 
-    G1 -->|"approve / reject"| G2
+    subgraph DEV["開發用 — 沒有前端入口"]
+        G5[POST /api/image/generate]:::api
+        G6[POST /api/image/retest]:::api
+        G7{{Hive AI Detector}}:::ext
+    end
+
     G1 -->|"edit caption + scene_prompt"| G3
-    G1 -->|"one-click redraw"| G4
+    G3 --> G10
+    G1 -->|"one-click redraw\n(status 暫時顯示 regenerating)"| G4
     G4 --> E5_ref
-    G5 -->|"dev retest"| G6
+    E5_ref --> G9
+    G9 -->|新圖| G1
+    G1 -->|套用重繪結果| G8
+    G8 --> G10
     G6 --> G7
     G7 -->|"hive_score < 0.3 → pass"| G6

@@ -1,6 +1,7 @@
 # Virtual Prism — 系統架構文件
 
-> 本文件為 Virtual Prism 完整產品流程的架構說明。各流程拆分為獨立檔案方便閱讀，並可在支援 Mermaid 的工具中直接渲染。
+> 各流程拆成獨立的 Mermaid 檔，放在 [`flows/`](flows/)；合併成一張的大圖在 [architecture-flow.md](architecture-flow.md)。
+> 文件裡出現的每一條 `METHOD /api/...` 都由 `backend/tests/test_docs_in_sync.py` 對照 FastAPI 實際註冊的路由，寫錯會讓 CI 失敗。
 
 ## 流程總覽
 
@@ -10,59 +11,82 @@ flowchart LR
     ONBOARD["🧬 Persona 建立"]
     DASH["📊 Dashboard"]
     GEN["⚙️ 貼文生成\nPipeline"]
+    CHAT["💬 聊天發文"]
     REVIEW["🔍 審核 & 重繪"]
-    SCHED["📅 排程 & 發布"]
-    REPLY["💬 自動回覆"]
+    SHARE["📅 排程 & 分享"]
     ADMIN["🛡️ Admin 管理"]
 
-    AUTH --> ONBOARD --> DASH --> GEN --> REVIEW --> SCHED --> REPLY
-    ADMIN -.->|X-Api-Key guard| GEN
+    AUTH --> ONBOARD --> DASH
+    DASH --> GEN --> REVIEW --> SHARE
+    DASH --> CHAT --> SHARE
+    ADMIN -.->|"調整額度"| GEN
 ```
 
 ## 流程目錄
 
 | # | 流程 | 說明 | 檔案 |
 |---|------|------|------|
-| 01 | 用戶認證 | 註冊、信箱驗證、登入、JWT | [01-auth.mmd](flows/01-auth.mmd) |
+| 01 | 用戶認證 | 註冊、信箱驗證、登入、JWT cookie | [01-auth.mmd](flows/01-auth.mmd) |
 | 02 | Persona 建立 | 人臉上傳、AI 分析、人設卡 | [02-onboarding.mmd](flows/02-onboarding.mmd) |
-| 03 | Dashboard | 月曆、週曆、貼文面板 | [03-dashboard.mmd](flows/03-dashboard.mmd) |
-| 04 | 內容類型選擇 | 5 種類型 + 聊天發文（即將推出）| [04-content-types.mmd](flows/04-content-types.mmd) |
-| 05 | 貼文生成 Pipeline | Claude → Replicate → Cloudinary → 排程 | [05-post-generation.mmd](flows/05-post-generation.mmd) |
-| 06 | 聊天發文 ✨ | AI 引導對話生成長文（即將推出）| [06-chat-to-post.mmd](flows/06-chat-to-post.mmd) |
-| 07 | 審核與重繪 | 審核、編輯標題、重新生成 | [07-review-regenerate.mmd](flows/07-review-regenerate.mmd) |
-| 08 | 排程與發布 | Instagram OAuth、Graph API 發布 | [08-scheduling-publishing.mmd](flows/08-scheduling-publishing.mmd) |
-| 09 | 自動回覆 | 評論監控、Claude 草稿、發布 | [09-auto-reply.mmd](flows/09-auto-reply.mmd) |
-| 10 | Admin 管理 | 配額調整、強制驗證、備份 | [10-admin.mmd](flows/10-admin.mmd) |
+| 03 | Dashboard | 月曆、貼文面板、新增貼文入口 | [03-dashboard.mmd](flows/03-dashboard.mmd) |
+| 04 | 內容類型選擇 | 5 種內容類型，以及聊天發文的獨立入口 | [04-content-types.mmd](flows/04-content-types.mmd) |
+| 05 | 貼文生成 Pipeline | Claude → Replicate → Cloudinary → 排程 JSON | [05-post-generation.mmd](flows/05-post-generation.mmd) |
+| 06 | 聊天發文 | 話題 → AI 提問 → 逐題回答 → 合成長文 → 編輯 → 排程 | [06-chat-to-post.mmd](flows/06-chat-to-post.mmd) |
+| 07 | 審核與重繪 | 改文案、一鍵重繪、套用新圖 | [07-review-regenerate.mmd](flows/07-review-regenerate.mmd) |
+| 08 | 排程與分享 | 貼文狀態、Web Share 分享、取消排程 | [08-scheduling-sharing.mmd](flows/08-scheduling-sharing.mmd) |
+| 09 | Admin 管理 | 額度調整、強制驗證、備份 | [09-admin.mmd](flows/09-admin.mmd) |
 
 ## 技術棧
 
 | 層次 | 技術 |
 |------|------|
-| Frontend | Next.js 14 (App Router, TypeScript) |
+| Frontend | Next.js 15（App Router）、React 18、TypeScript、Tailwind CSS |
 | Backend | Python FastAPI |
-| AI / LLM | Claude Haiku (content planning, vision, auto-reply) |
-| Image Gen | Replicate — flux-kontext-max (face ref) / flux-dev-realism (no face ref) |
-| Storage | JSON flat-file store (schedule, personas, tokens) |
-| Infra | Cloudinary CDN · Instagram Graph API · Resend Email |
+| AI / LLM | Claude Haiku（外觀分析、人設、內容規劃、聊天發文提問）、Claude Sonnet（聊天發文合成長文） |
+| Image Gen | Replicate — `flux-kontext-max`（有參考臉照）／`flux-dev-realism`（無參考臉照） |
+| Storage | JSON 檔案（使用者、Persona、排程、聊天 session），沒有資料庫 |
+| Infra | Cloudinary CDN、Resend Email、Redis（rate limit，選用）、S3 相容儲存（備份，選用） |
 
-## Node Colour Key
+## 貼文狀態
 
-| Colour | Meaning |
-|--------|---------|
-| 🟣 Purple | User-facing screens / React components |
-| 🔵 Blue | Backend API endpoints & internal services |
-| 🟠 Amber | External third-party services |
-| 🟢 Green | Persistent storage (JSON files / CDN) |
-| ⚫ Grey dashed | Planned / coming-soon features |
+貼文存在 `backend/data/` 的排程 JSON，欄位定義以 `backend/app/services/schedule_storage.py` 的 docstring 為準。
 
-## Key Design Decisions
+| status | 何時出現 | 月曆顏色 |
+|--------|---------|---------|
+| `draft` | 一般貼文生成後；取消排程後 | 灰 |
+| `scheduled` | 聊天發文選定時間排程後 | 紫 |
+| `shared` | 使用者在 Dashboard 分享成功後 | 藍 |
+| `regenerating` | 只存在於前端，重繪進行中的暫時狀態 | 黃 |
 
-**Dual image-generation mode** — when a persona has a `reference_face_url` (uploaded during onboarding), `flux-kontext-max` is used to preserve face consistency across all posts. Without a face reference, `flux-dev-realism` is used instead.
+## 節點顏色
 
-**V7 LDR realism prompt** — all image prompts are augmented with a low-dynamic-range, "unedited mobile photo" suffix to make AI-generated images harder to detect as synthetic.
+| 顏色 | 意義 |
+|------|------|
+| 🟣 紫 | 使用者看得到的畫面／React 元件 |
+| 🔵 藍 | 後端 API 端點與內部服務 |
+| 🟠 橘 | 外部第三方服務 |
+| 🟢 綠 | 持久化儲存（JSON 檔案／CDN） |
 
-**Quota system** — each account is limited to `POST_QUOTA = 3` generated posts. Admins can reset or add quota via the `/api/admin/quota/adjust` endpoint, protected by `X-Api-Key`.
+## 關鍵設計決策
 
-**Backup scheduler** — a background asyncio task runs every 6 hours and tars the `data/` directory; manual on-demand backups are available via `/api/admin/backup`.
+**不自動發布** — 系統不串接任何社群平台。`scheduled_at` 是日曆上的計畫時間，到點不會觸發任何動作。貼文由使用者在 Dashboard 透過 Web Share API 分享；瀏覽器不支援時改為下載圖片。Instagram 發布與留言自動回覆已於 2026-03-15 移除（commit `f7789a0`）。
 
-**Auto-reply draft mode** — Claude generates reply candidates but a human must approve before the comment is posted to Instagram, preventing brand risk from unsupervised AI responses.
+**雙模式生圖** — Persona 有 `reference_face_url`（Onboarding 上傳）時用 `flux-kontext-max` 維持臉部一致；沒有時用 `flux-dev-realism`。
+
+**V7 LDR realism prompt** — 所有生圖 prompt 都加上低動態範圍、「未修圖的手機照片」後綴，降低被判定為 AI 生成的機率。
+
+**額度** — 每個帳號最多生成 `POST_QUOTA = 3` 篇圖文。Admin 可用 `POST /api/admin/quota/adjust` 加額度或歸零。聊天發文不佔這個額度。
+
+**聊天 session 不保留** — 聊天發文的問答只是產生長文的過程。`POST /api/chat-sessions/:session_id/publish` 寫完貼文就刪除 session；使用者中途離開的 session 由背景排程每 6 小時清一次，存活上限 24 小時（`CHAT_SESSION_TTL_HOURS`、`CHAT_SESSION_CLEANUP_INTERVAL_HOURS`）。
+
+**備份** — 背景 asyncio 工作預設每 6 小時把 `data/` 打包成 tar.gz，本機預設保留 7 份；有設 `BACKUP_S3_BUCKET` 時同時上傳到 S3 相容儲存。也可用 `POST /api/admin/backup` 手動觸發。
+
+**API 存取控制** — 所有 `/api/*` 都先過全域的 `X-Api-Key` 中介層（少數公開路徑例外）；使用者身分以登入後的 JWT HttpOnly cookie 識別。
+
+## 已知的缺口
+
+寫文件時對照程式發現、尚未處理的事項：
+
+- `POST /api/life-stream/generate-schedule/:persona_id`（3 天批次）、`PATCH /api/life-stream/schedule/:persona_id/:post_id/scheduled-at`、`POST /api/image/generate`、`POST /api/image/retest` 沒有前端呼叫端。
+- `/schedule` 頁沒有任何導覽入口。
+- 沒有 Admin 後台畫面，三個 admin 端點都靠人工發 HTTP 請求。

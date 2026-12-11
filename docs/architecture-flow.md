@@ -1,8 +1,10 @@
 # Virtual Prism — Architecture Flow
 
-Virtual Prism is a B2B AI virtual influencer automation platform. Agencies create a persona in minutes, let the AI generate a week's worth of Instagram content, schedule it, and auto-reply to comments — all without touching a camera.
+Virtual Prism 是 B2B 的 AI 虛擬網紅內容生產平台：代理商在幾分鐘內建立 Persona，由 AI 產出圖文，排進內容日曆，再由使用者自行分享到社群。
 
-The diagram below traces every major flow: authentication, onboarding, the five content-type paths (including the upcoming 聊天發文 conversational post mode), the image-generation pipeline, scheduling, Instagram OAuth publishing, auto-reply, and admin quota management.
+下圖把 [`flows/`](flows/) 的 9 張分流程圖合併成一張：認證、Onboarding、Dashboard、內容類型、圖文生成 Pipeline、聊天發文、審核與重繪、排程與分享、Admin。
+
+**系統不會自動發布到任何社群平台**；Instagram 發布與留言自動回覆已於 2026-03-15 移除（commit `f7789a0`）。
 
 ---
 
@@ -16,7 +18,6 @@ flowchart TD
     classDef api      fill:#1d4ed8,color:#fff,stroke:#1e3a8a,rx:4
     classDef ext      fill:#d97706,color:#fff,stroke:#92400e,rx:4
     classDef store    fill:#15803d,color:#fff,stroke:#14532d,rx:4
-    classDef soon     fill:#9ca3af,color:#fff,stroke:#6b7280,rx:4,stroke-dasharray:6 3
 
     %% ─────────────────────────────────────────────
     %% 0. AUTH FLOW
@@ -97,10 +98,9 @@ flowchart TD
         D4["📢 Promotional\n(產品推廣)"]
         D5["💬 Engagement\n(社群互動)"]
         D6["📖 Personal Story\n(個人故事)"]
-        D7["💬 Chat Post — 聊天發文\n(Coming Soon)"]:::soon
+        D7(["💬 聊天發文\n獨立入口，不是 content_type"]):::screen
 
         D1 --> D2 & D3 & D4 & D5 & D6
-        D1 -.->|"coming soon"| D7
     end
 
     %% ─────────────────────────────────────────────
@@ -110,7 +110,7 @@ flowchart TD
         direction TB
         E1[AddPostModal — date + type + hint]:::screen
         E2[POST /api/life-stream/generate-post/:persona_id]:::api
-        E3[POST /api/life-stream/generate-schedule/:persona_id]:::api
+        E3["POST /api/life-stream/generate-schedule/:persona_id\n3 天批次 — 目前沒有前端入口"]:::api
         E4{{Claude Haiku — Content Planner}}:::ext
         E5[comfyui_service.build_realism_prompt]:::api
         E6{Has face reference URL?}
@@ -121,9 +121,7 @@ flowchart TD
         E11[Quota check — POST_QUOTA = 3]:::api
         E12[increment_posts_generated]:::api
 
-        C2 -->|"click date / +"| E1
         E1 -->|single post| E2
-        C2 -->|"3-day batch"| E3
         E2 & E3 --> E11
         E11 -->|ok| E4
         E4 -->|"scene_prompt + caption\n+ hashtags JSON"| E5
@@ -133,22 +131,44 @@ flowchart TD
         E7 & E8 -->|Replicate image URL| E9
         E9 -->|CDN URL| E10
         E10 -->|"draft post\n(status: draft)"| E12
-        E12 --> A7
     end
 
     %% ─────────────────────────────────────────────
-    %% 4B. COMING SOON — 聊天發文
+    %% 4B. 聊天發文
     %% ─────────────────────────────────────────────
-    subgraph CHATPOST["💬 聊天發文 Flow (Coming Soon)"]
+    subgraph CHATPOST["💬 聊天發文"]
         direction TB
-        F1([User enters topic]):::soon
-        F2["AI asks clarifying\nquestions"]:::soon
-        F3([User answers]):::soon
-        F4["AI synthesises\nideas"]:::soon
-        F5([Draft edit screen]):::soon
-        F6([Schedule / publish]):::soon
+        F1(["/chat-post/new — 輸入話題"]):::screen
+        F2[POST /api/chat-sessions]:::api
+        F3{{"Claude Haiku\n生成 5–10 個引導問題"}}:::ext
+        F4(["questions 頁 — 逐題回答"]):::screen
+        F5[POST /api/chat-sessions/:session_id/answer]:::api
+        F6["POST /api/chat-sessions/:session_id/synthesize\n202，背景執行"]:::api
+        F7{{"Claude Sonnet\n問答 → 長文"}}:::ext
+        F8["GET /api/chat-sessions/:session_id/draft\n輪詢"]:::api
+        F9(["synthesize 頁 — 編輯草稿"]):::screen
+        F10[PATCH /api/chat-sessions/:session_id/draft]:::api
+        F11(["publish 頁 — 選填參考圖 + 排程時間"]):::screen
+        F12[POST /api/chat-sessions/:session_id/image]:::api
+        F13[POST /api/chat-sessions/:session_id/publish]:::api
+        F14[("Chat Session JSON\npublish 後刪除；逾 24 小時自動清除")]:::store
 
-        F1 --> F2 --> F3 --> F4 --> F5 --> F6
+        F1 --> F2
+        F2 --> F3
+        F2 --> F14
+        F2 --> F4
+        F4 --> F5
+        F5 --> F14
+        F4 -->|答完| F6
+        F6 --> F7
+        F7 -->|draft_text| F14
+        F14 --> F8
+        F8 -->|done| F9
+        F9 --> F10
+        F10 --> F11
+        F11 -.->|選填| F12
+        F11 --> F13
+        F13 -->|刪除 session| F14
     end
 
     %% ─────────────────────────────────────────────
@@ -157,75 +177,37 @@ flowchart TD
     subgraph REVIEW["🔍 Review & Regenerate"]
         direction TB
         G1([Post Detail Panel]):::screen
-        G2[PATCH /schedule/:id/:post_id/status]:::api
-        G3[PATCH /schedule/:id/:post_id/content]:::api
+        G3[PATCH /api/life-stream/schedule/:persona_id/:post_id/content]:::api
         G4[POST /api/life-stream/regenerate/:content_id]:::api
-        G5[POST /api/image/generate]:::api
-        G6[POST /api/image/retest]:::api
-        G7{{Hive AI Detector}}:::ext
+        G8[PATCH /api/life-stream/schedule/:persona_id/:post_id/image]:::api
 
-        G1 -->|"approve / reject"| G2
         G1 -->|"edit caption + scene_prompt"| G3
         G1 -->|"one-click redraw"| G4
-        G4 --> E5
-        G5 -->|"dev retest"| G6
-        G6 --> G7
-        G7 -->|"hive_score < 0.3 → pass"| G6
+        G1 -->|套用重繪結果| G8
     end
 
     %% ─────────────────────────────────────────────
-    %% 6. SCHEDULING
+    %% 6. SCHEDULING & SHARING（系統不自動發布）
     %% ─────────────────────────────────────────────
-    subgraph SCHED["📅 Scheduling"]
+    subgraph SCHED["📅 Scheduling & Sharing"]
         direction TB
-        H1([Schedule Page]):::screen
-        H2[PATCH /schedule/:id/:post_id/scheduled-at]:::api
-        H3[PATCH /schedule/:id/:post_id/status → scheduled]:::api
-        H4[(Schedule JSON — scheduled_at, job_id)]:::store
+        H1[GET /api/life-stream/schedule/:persona_id]:::api
+        H2(["Post Detail Panel — 分享"]):::screen
+        H3{navigator.canShare?}
+        H4["Web Share API\n交給裝置的分享選單"]:::ext
+        H5["下載圖片\n使用者手動上傳"]:::screen
+        H6[PATCH /api/life-stream/schedule/:persona_id/:post_id/status]:::api
+        H7(["/schedule 頁 — 取消排程"]):::screen
 
-        H1 -->|set scheduled_at| H2
-        H2 --> H4
-        H3 --> H4
+        H2 --> H3
+        H3 -->|支援| H4
+        H3 -->|不支援| H5
+        H4 -->|"status: shared"| H6
+        H7 -->|"status: draft"| H6
     end
 
     %% ─────────────────────────────────────────────
-    %% 7. INSTAGRAM OAUTH & PUBLISHING
-    %% ─────────────────────────────────────────────
-    subgraph IGPUB["📸 Instagram OAuth & Publishing"]
-        direction TB
-        I1([Instagram Connect Button]):::screen
-        I2{{Instagram Graph API — OAuth}}:::ext
-        I3[(instagram_tokens.json)]:::store
-        I4[Scheduled job fires at scheduled_at]:::api
-        I5{{Instagram Graph API — Media Create}}:::ext
-        I6{{Instagram Graph API — Media Publish}}:::ext
-        I7[status → published]:::store
-
-        I1 -->|"OAuth redirect"| I2
-        I2 -->|"access_token"| I3
-        I4 -->|read token| I3
-        I4 --> I5
-        I5 -->|"creation_id"| I6
-        I6 --> I7
-    end
-
-    %% ─────────────────────────────────────────────
-    %% 8. AUTO-REPLY (草稿模式)
-    %% ─────────────────────────────────────────────
-    subgraph AUTOREPLY["💬 Auto-Reply (Draft Mode)"]
-        direction TB
-        J1[Poll IG comments via Graph API]:::api
-        J2{{Claude — Reply Generator}}:::ext
-        J3([Draft reply review UI]):::screen
-        J4{{Instagram Graph API — Post Comment}}:::ext
-
-        J1 -->|"new comments"| J2
-        J2 -->|"AI-drafted reply"| J3
-        J3 -->|"human approves"| J4
-    end
-
-    %% ─────────────────────────────────────────────
-    %% 9. ADMIN QUOTA MANAGEMENT
+    %% 7. ADMIN
     %% ─────────────────────────────────────────────
     subgraph ADMIN["🛡️ Admin — Quota Management"]
         direction LR
@@ -233,8 +215,8 @@ flowchart TD
         K2[POST /api/admin/force-verify]:::api
         K3[POST /api/admin/backup]:::api
         K4[(Users JSON Store)]:::store
-        K5[backup_service — 6h cron]:::api
-        K6[(Backup .tar.gz)]:::store
+        K5["backup_service\n預設每 6 小時"]:::api
+        K6[("Backup .tar.gz\n本機 + 選用 S3")]:::store
 
         K1 -->|"add or reset posts_generated"| K4
         K2 -->|"force email_verified = true"| K4
@@ -249,12 +231,23 @@ flowchart TD
     ONBOARD     --> DASH
     DASH        --> CTYPES
     CTYPES      --> PIPELINE
-    D7          -.-> CHATPOST
+    D7          --> F1
     PIPELINE    --> REVIEW
-    REVIEW      --> SCHED
-    SCHED       --> IGPUB
-    IGPUB       --> AUTOREPLY
-    ADMIN       -.->|"X-Api-Key guard"| PIPELINE
+    C3          --> G1
+    C3          --> H2
+    ADMIN       -.->|"調整額度"| PIPELINE
+
+    %% 跨區塊的邊（放在 subgraph 外，節點才會留在自己的區塊）
+    C2 -->|"click date / +"| E1
+    E12 --> A7
+    F12 --> E9
+    F13 -->|"status: scheduled"| E10
+    G3 --> E10
+    G4 --> E5
+    G8 --> E10
+    E10 --> H1
+    H1 --> C2
+    H6 --> E10
 ```
 
 ---
@@ -267,18 +260,9 @@ flowchart TD
 | 🔵 Blue | Backend API endpoints & internal services |
 | 🟠 Amber | External third-party services |
 | 🟢 Green | Persistent storage (JSON files / CDN) |
-| ⚫ Grey dashed | Planned / coming-soon features |
 
 ---
 
 ## Key Design Decisions
 
-**Dual image-generation mode** — when a persona has a `reference_face_url` (uploaded during onboarding), `flux-kontext-max` is used to preserve face consistency across all posts. Without a face reference, `flux-dev-realism` is used instead.
-
-**V7 LDR realism prompt** — all image prompts are augmented with a low-dynamic-range, "unedited mobile photo" suffix to make AI-generated images harder to detect as synthetic.
-
-**Quota system** — each account is limited to `POST_QUOTA = 3` generated posts. Admins can reset or add quota via the `/api/admin/quota/adjust` endpoint, protected by `X-Api-Key`.
-
-**Backup scheduler** — a background asyncio task runs every 6 hours and tars the `data/` directory; manual on-demand backups are available via `/api/admin/backup`.
-
-**Auto-reply draft mode** — Claude generates reply candidates but a human must approve before the comment is posted to Instagram, preventing brand risk from unsupervised AI responses.
+設計決策與已知缺口統一寫在 [ARCHITECTURE.md](ARCHITECTURE.md#關鍵設計決策)，不在這裡重複。

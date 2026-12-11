@@ -1,0 +1,45 @@
+flowchart TD
+
+    %% 系統不會自動發布到任何社群平台。
+    %% scheduled_at 只是日曆上的計畫時間，到點不會觸發任何動作。
+
+    classDef screen   fill:#7c3aed,color:#fff,stroke:#5b21b6,rx:8
+    classDef api      fill:#1d4ed8,color:#fff,stroke:#1e3a8a,rx:4
+    classDef ext      fill:#d97706,color:#fff,stroke:#92400e,rx:4
+    classDef store    fill:#15803d,color:#fff,stroke:#14532d,rx:4
+
+    subgraph STATUS["貼文狀態"]
+        S1["draft\n一般貼文生成後"]
+        S2["scheduled\n聊天發文排程後"]
+        S3["shared\n使用者分享後"]
+    end
+
+    H1([聊天發文 publish 頁]):::screen
+    H2[POST /api/chat-sessions/:session_id/publish]:::api
+    H3[(Schedule JSON Store)]:::store
+    H4[GET /api/life-stream/schedule/:persona_id]:::api
+    H5(["Dashboard — MonthCalendar\n依狀態上色、可依狀態篩選"]):::screen
+    H6([Post Detail Panel — 分享]):::screen
+    H7{navigator.canShare?}
+    H8["Web Share API\n圖片 + 文案交給裝置的分享選單"]:::ext
+    H9["下載圖片\n使用者手動上傳到社群平台"]:::screen
+    H10[PATCH /api/life-stream/schedule/:persona_id/:post_id/status]:::api
+    H11(["/schedule 頁 — 列出已排程貼文\n目前沒有導覽入口"]):::screen
+    H12["PATCH /api/life-stream/schedule/:persona_id/:post_id/scheduled-at\n目前沒有前端入口"]:::api
+
+    H1 -->|"final_text + scheduled_at"| H2
+    H2 -->|"status = scheduled"| H3
+    H3 --> H4
+    H4 --> H5
+    H5 --> H6
+    H6 --> H7
+    H7 -->|支援| H8
+    H7 -->|不支援或分享失敗| H9
+    H8 -->|"分享成功 → status = shared"| H10
+    H10 --> H3
+    H4 --> H11
+    H11 -->|"取消排程 → status = draft"| H10
+    H12 -.-> H3
+    S1 -.-> S3
+    S2 -.-> S3
+    S2 -.->|取消排程| S1

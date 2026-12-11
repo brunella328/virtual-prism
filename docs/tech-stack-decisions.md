@@ -1,5 +1,19 @@
 # 技術棧決策記錄 (ADR)
 
+> **⚠️ 這是 2026-02-18 的歷史決策記錄，不是現況。** 內文保留原樣以便追溯當時的判斷。
+> 現行技術棧見 [README](../README.md#技術棧) 與 [ARCHITECTURE.md](ARCHITECTURE.md#技術棧)。
+>
+> | 當時的決策 | 後來 |
+> |---|---|
+> | Next.js 14 | 2026-12-10 升到 15.5.29（修 critical advisories） |
+> | PostgreSQL | 從未採用；資料存在 JSON 檔案 |
+> | Pinecone | 從未採用 |
+> | ComfyUI + SDXL/Flux（本地） | 改用 Replicate 託管的 `flux-kontext-max`／`flux-dev-realism`；InstantID 於 2026-02-27 淘汰 |
+> | GPT-4o（視覺反推） | 改用 Claude Vision，沒有使用 OpenAI |
+> | Instagram Graph API | 2026-03-15 整個移除（commit `f7789a0`），改為使用者以 Web Share 自行分享 |
+> | Interaction Hub（自動回覆）模組 | 隨 Instagram 整合一併移除 |
+> | Vercel／Railway 部署 | repo 內只有 `backend/Dockerfile`，沒有平台設定檔可佐證 |
+
 **日期**：2026-02-18
 **狀態**：已確認（T0 執行）
 
