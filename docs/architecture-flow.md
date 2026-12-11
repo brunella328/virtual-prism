@@ -121,6 +121,7 @@ flowchart TD
         E11[Quota check — POST_QUOTA = 3]:::api
         E12[increment_posts_generated]:::api
 
+        C2 -->|"click date / +"| E1
         E1 -->|single post| E2
         C2 -->|"3-day batch"| E3
         E2 & E3 --> E11
