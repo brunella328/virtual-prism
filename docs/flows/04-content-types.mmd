@@ -4,15 +4,20 @@ flowchart TD
     classDef api      fill:#1d4ed8,color:#fff,stroke:#1e3a8a,rx:4
     classDef ext      fill:#d97706,color:#fff,stroke:#92400e,rx:4
     classDef store    fill:#15803d,color:#fff,stroke:#14532d,rx:4
-    classDef soon     fill:#9ca3af,color:#fff,stroke:#6b7280,rx:4,stroke-dasharray:6 3
 
+    D0([AddPostModal]):::screen
     D1{Select Content Type}
     D2["📚 Educational\n(知識分享)"]
     D3["🎉 Entertainment\n(娛樂互動)"]
     D4["📢 Promotional\n(產品推廣)"]
     D5["💬 Engagement\n(社群互動)"]
     D6["📖 Personal Story\n(個人故事)"]
-    D7["💬 Chat Post — 聊天發文\n(Coming Soon)"]:::soon
+    D7(["💬 聊天發文\n離開 modal 走問答流程"]):::screen
+    D8[POST /api/life-stream/generate-post/:persona_id]:::api
+    D9(["/chat-post/new"]):::screen
 
+    D0 --> D1
     D1 --> D2 & D3 & D4 & D5 & D6
-    D1 -.->|"coming soon"| D7
+    D2 & D3 & D4 & D5 & D6 -->|content_type| D8
+    D0 -->|"獨立入口，不是 content_type 選項"| D7
+    D7 --> D9
