@@ -595,6 +595,17 @@ class TestPublishDraft:
         assert post["date"] == "2026-12-20"
         assert post["session_id"] == session.id
 
+    def test_new_post_has_no_vestigial_ig_fields(self, as_logged_in_user, tmp_sessions, tmp_schedules):
+        """#611：IG 整合移除後，新貼文不該再帶那四個永遠為 None 的欄位。"""
+        from app.services.schedule_storage import load_schedule, VESTIGIAL_FIELDS
+        session = _store(status="done", draft_text="草稿")
+
+        client.post(f"/api/chat-sessions/{session.id}/publish", json=self.PAYLOAD)
+
+        post = load_schedule(session.persona_id)[0]
+        present = [f for f in VESTIGIAL_FIELDS if f in post]
+        assert present == [], f"新貼文仍帶著殘留欄位：{present}"
+
     def test_response_describes_the_new_post(self, as_logged_in_user, tmp_sessions, tmp_schedules):
         session = _store(status="done")
         body = client.post(f"/api/chat-sessions/{session.id}/publish", json=self.PAYLOAD).json()

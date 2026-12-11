@@ -238,7 +238,6 @@ async def generate_weekly_schedule(persona_id: str, appearance_prompt: str = "")
             "seed": item.get("seed", 42) if image_url else -1,
             "status": "draft",
             "scheduled_at": None,
-            "job_id": None,
         }
 
     days = []
@@ -342,7 +341,6 @@ async def generate_single_post(
         "seed": -1,
         "status": "draft",
         "scheduled_at": None,
-        "job_id": None,
     }
     save_schedule(persona_id, existing + [new_post])
     logger.info(f"Single post generated for persona={persona_id} date={date} day={next_day} post_id={new_post['post_id']}")

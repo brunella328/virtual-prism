@@ -38,23 +38,22 @@ Schedule Storage Service
 前端另有 regenerating（重繪中）與 shared（已分享）兩個狀態，
 由前端自行管理，不一定回寫到這裡。
 
-已不再使用的殘留欄位（IG 整合移除後）
-------------------------------------
-IG 整合與 APScheduler 已於 f7789a0 整個移除，但以下欄位仍被寫入為 None：
+已移除的 IG 時代欄位（#611）
+---------------------------
+IG 整合與 APScheduler 已於 f7789a0 移除，以下欄位曾被寫入為 None，
+現已不再寫入，且舊資料在 load_schedule 時由 _strip_vestigial_fields 惰性剝除：
 
-  job_id        原為 APScheduler job UUID。APScheduler 已移除
-  published_at  原為實際發布時間。系統不再發布任何東西
+  job_id        原為 APScheduler job UUID
+  published_at  原為實際發布時間
   ig_media_id   原為 IG 回傳的 media_id
-  error_message 原為發布失敗原因（注意：chat_session 模型上另有同名欄位，
-                那個是 session 層級的，仍在使用，與這裡無關）
+  error_message 原為發布失敗原因
 
-現況（#610 掃過 data/schedules/ 全部 39 篇貼文驗證）：
-  - 四個欄位全部為 None，無任何程式寫入非 None 值
-  - 無任何程式讀取它們
-  - 只有 api/chat_sessions.py 寫完整四個；life_stream_service 只寫 job_id
-  - 一般貼文的既有資料裡沒有 published_at / ig_media_id / error_message 這三個鍵
+⚠️ 剝除只作用於值為 None 的欄位。f7789a0 之前 IG 還能運作，既有資料可能
+   存在帶著真實 ig_media_id / published_at 的歷史貼文；那是該貼文的歷史
+   事實，會原封不動保留。
 
-把它們從程式與既有 JSON 移除是另一件事（涉及既有資料相容性），尚未進行。
+注意：ChatSession 模型上另有同名的 error_message，那是 session 層級的欄位，
+仍在使用，與貼文記錄上的無關。
 """
 import json
 import uuid
@@ -79,6 +78,34 @@ def _assign_missing_post_ids(posts: List[dict]) -> tuple[List[dict], bool]:
     return posts, modified
 
 
+# IG 整合與 APScheduler 已於 f7789a0 移除，這些欄位不再有任何寫入端或讀取端。
+# 新貼文已不含它們；舊資料在 load_schedule 時惰性剝除（#611）。
+VESTIGIAL_FIELDS = ("job_id", "published_at", "ig_media_id", "error_message")
+
+
+def _strip_vestigial_fields(posts: List[dict]) -> tuple[List[dict], bool]:
+    """
+    舊資料向後兼容：剝除 IG 時代的殘留欄位，回傳 (posts, was_modified)。
+
+    ⚠️ 只剝除值為 None 的欄位。
+
+    f7789a0 之前 IG 整合還能運作，所以既有資料可能存在帶著「真實」
+    ig_media_id / published_at 的歷史貼文。那些是該貼文的歷史事實，
+    無條件剝除會把它們毀掉，所以這裡只清掉 None——現行程式寫的全是 None，
+    目的照樣達成，萬一哪裡有真實的發布記錄則原封不動保留。
+
+    注意：這裡處理的是「貼文記錄」上的 error_message。
+    ChatSession 模型上的同名欄位是 session 層級的，仍在使用，與此無關。
+    """
+    modified = False
+    for post in posts:
+        for field in VESTIGIAL_FIELDS:
+            if field in post and post[field] is None:
+                del post[field]
+                modified = True
+    return posts, modified
+
+
 def save_schedule(persona_id: str, posts: List[dict]) -> None:
     """儲存排程（覆寫）。寫入前確保每篇有 post_id（不 mutate 原始 list）。"""
     _ensure_dir()
@@ -99,15 +126,16 @@ def save_schedule(persona_id: str, posts: List[dict]) -> None:
 
 
 def load_schedule(persona_id: str) -> List[dict]:
-    """讀取排程。舊資料自動補丁 post_id 並回寫。不存在時回傳空陣列。"""
+    """讀取排程。舊資料自動補丁 post_id、剝除 IG 時代殘留欄位並回寫。不存在時回傳空陣列。"""
     path = STORAGE_DIR / f"{persona_id}.json"
     if not path.exists():
         return []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         posts = data.get("posts", [])
-        posts, modified = _assign_missing_post_ids(posts)
-        if modified:
+        posts, ids_added = _assign_missing_post_ids(posts)
+        posts, vestigial_stripped = _strip_vestigial_fields(posts)
+        if ids_added or vestigial_stripped:
             save_schedule(persona_id, posts)
         return posts
     except Exception:

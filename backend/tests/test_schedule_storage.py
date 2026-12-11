@@ -132,3 +132,86 @@ class TestUpdatePostFields:
         post3 = next(p for p in posts if p["post_id"] == "pid-3")
         assert post3["scheduled_at"] == "2026-03-10T09:00:00Z"
         assert post3["job_id"] == "job-abc"
+
+
+class TestVestigialFieldStripping:
+    """
+    #611：剝除 IG 時代殘留欄位（job_id / published_at / ig_media_id / error_message）
+
+    IG 整合與 APScheduler 已於 f7789a0 移除。新貼文已不寫這些欄位，
+    舊資料在 load_schedule 時惰性剝除——因為 backend/data/ 是 gitignored，
+    production 資料碰不到，只能靠讀取時自動清理。
+    """
+
+    def test_strips_none_valued_fields(self):
+        from app.services.schedule_storage import _strip_vestigial_fields
+        posts = [{"post_id": "p1", "status": "draft", "job_id": None,
+                  "published_at": None, "ig_media_id": None, "error_message": None}]
+        out, modified = _strip_vestigial_fields(posts)
+        assert modified is True
+        assert out[0] == {"post_id": "p1", "status": "draft"}
+
+    def test_preserves_non_none_values(self):
+        """
+        ⚠️ 這是本組最重要的一條。
+
+        f7789a0 之前 IG 還能運作，既有資料可能有帶著真實 ig_media_id /
+        published_at 的歷史貼文。那是該貼文的歷史事實，不能被剝除。
+        這條防止日後有人把邏輯改成無條件 del。
+        """
+        from app.services.schedule_storage import _strip_vestigial_fields
+        posts = [{
+            "post_id": "p1",
+            "job_id": None,                          # 該剝
+            "ig_media_id": "17895695668004550",      # 真實 IG media_id，必須留
+            "published_at": "2026-01-15T08:30:00",   # 真實發布時間，必須留
+            "error_message": None,                   # 該剝
+        }]
+        out, modified = _strip_vestigial_fields(posts)
+        assert modified is True
+        assert "job_id" not in out[0]
+        assert "error_message" not in out[0]
+        assert out[0]["ig_media_id"] == "17895695668004550"
+        assert out[0]["published_at"] == "2026-01-15T08:30:00"
+
+    def test_reports_unmodified_when_nothing_to_strip(self):
+        from app.services.schedule_storage import _strip_vestigial_fields
+        posts = [{"post_id": "p1", "status": "draft"}]
+        out, modified = _strip_vestigial_fields(posts)
+        assert modified is False
+        assert out[0] == {"post_id": "p1", "status": "draft"}
+
+    def test_load_schedule_strips_and_writes_back(self, tmp_storage):
+        """舊資料讀一次就被清掉，且確實寫回磁碟。"""
+        from app.services.schedule_storage import save_schedule, load_schedule
+        legacy = [{"post_id": "p1", "day": 1, "date": "2026-02-28", "scene": "x",
+                   "caption": "y", "status": "draft", "job_id": None,
+                   "published_at": None, "ig_media_id": None, "error_message": None}]
+        save_schedule("persona_x", legacy)
+
+        loaded = load_schedule("persona_x")
+        assert "job_id" not in loaded[0]
+
+        # 確認寫回磁碟，不只是記憶體裡的副本
+        raw = json.loads((tmp_storage / "persona_x.json").read_text(encoding="utf-8"))
+        assert "job_id" not in raw["posts"][0]
+        assert "ig_media_id" not in raw["posts"][0]
+
+    def test_load_schedule_keeps_real_ig_history(self, tmp_storage):
+        from app.services.schedule_storage import save_schedule, load_schedule
+        save_schedule("persona_y", [{
+            "post_id": "p1", "status": "draft",
+            "job_id": None, "ig_media_id": "17895695668004550",
+        }])
+        loaded = load_schedule("persona_y")
+        assert "job_id" not in loaded[0]
+        assert loaded[0]["ig_media_id"] == "17895695668004550"
+
+    def test_session_level_error_message_is_a_different_field(self):
+        """
+        ChatSession 模型上的 error_message 是 session 層級的，仍在使用
+        （chat_sessions.py:229,238,259），與貼文記錄上的同名欄位無關。
+        剝除邏輯只作用在貼文 dict 上，不該影響它。
+        """
+        from app.models.chat_session import ChatSession
+        assert "error_message" in ChatSession.model_fields
