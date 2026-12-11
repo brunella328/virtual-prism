@@ -18,8 +18,9 @@ flowchart TD
     E10[(Schedule JSON Store)]:::store
     E11[Quota check — POST_QUOTA = 3]:::api
     E12[increment_posts_generated]:::api
-    C2_ref([MonthCalendar — 3-day batch trigger]):::screen
+    C2_ref([MonthCalendar — date click + 3-day batch trigger]):::screen
 
+    C2_ref -->|"click date / +"| E1
     E1 -->|single post| E2
     C2_ref -->|"3-day batch"| E3
     E2 & E3 --> E11

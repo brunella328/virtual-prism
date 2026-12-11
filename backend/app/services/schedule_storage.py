@@ -4,30 +4,57 @@ Schedule Storage Service
 每個 persona 的發文排程存為獨立 JSON 檔案：
   data/schedules/{persona_id}.json
 
-Schema:
-{
-  "persona_id": "...",
-  "updated_at": "2026-02-27T...",
-  "posts": [
-    {
-      "post_id": "uuid-v4",          ← 唯一識別（T1 新增）
-      "day": 1,                       ← display/ordering index（保留，由 LLM 輸出）
-      "date": "2026-02-28",
-      "scene": "...",
-      "caption": "...",
-      "image_url": "https://res.cloudinary.com/...",
-      "image_prompt": "...",
-      "scene_prompt": "...",
-      "status": "draft",              ← draft / scheduled / publishing / published / failed
-      "scheduled_at": null,           ← 排程時間（ISO 8601），持久化
-      "job_id": null,                 ← APScheduler job UUID，排程後寫入
-      "published_at": null,           ← 實際發布時間
-      "ig_media_id": null,            ← IG 回傳 media_id
-      "error_message": null,          ← 發布失敗原因
-      "hashtags": [...]
-    }
-  ]
-}
+⚠️ 注意：兩個寫入端產生的欄位組合不同，沒有單一統一 schema。
+   以 2026-12-11 的實際程式與 data/schedules/ 實際資料為準（#610 核對過）。
+
+共同欄位
+--------
+  post_id       uuid-v4，唯一識別
+  day           display/ordering index。一般貼文由 LLM 輸出；聊天發文為 None
+  date          "2026-02-28"
+  scene         場景描述；聊天發文固定為 "chat_post"
+  caption        文案
+  image_url     Cloudinary URL，可為 None
+  image_prompt  完整生圖 prompt；聊天發文為 None
+  scene_prompt  英文場景描述；聊天發文為 None
+  status        見下方「實際會出現的 status」
+  scheduled_at  排程時間（ISO 8601）或 None
+  hashtags      list[str]
+
+一般貼文專有（life_stream_service.generate_*）
+---------------------------------------------
+  seed          生圖 seed；生圖失敗時為 -1
+
+聊天發文專有（api/chat_sessions.py 的 publish）
+----------------------------------------------
+  session_id    來源 chat session
+  content_type  固定 "chat_post"
+
+實際會出現的 status
+-------------------
+  draft         一般貼文產出後的初始狀態
+  scheduled     聊天發文 publish 後、或一般貼文設定排程後
+
+前端另有 regenerating（重繪中）與 shared（已分享）兩個狀態，
+由前端自行管理，不一定回寫到這裡。
+
+已不再使用的殘留欄位（IG 整合移除後）
+------------------------------------
+IG 整合與 APScheduler 已於 f7789a0 整個移除，但以下欄位仍被寫入為 None：
+
+  job_id        原為 APScheduler job UUID。APScheduler 已移除
+  published_at  原為實際發布時間。系統不再發布任何東西
+  ig_media_id   原為 IG 回傳的 media_id
+  error_message 原為發布失敗原因（注意：chat_session 模型上另有同名欄位，
+                那個是 session 層級的，仍在使用，與這裡無關）
+
+現況（#610 掃過 data/schedules/ 全部 39 篇貼文驗證）：
+  - 四個欄位全部為 None，無任何程式寫入非 None 值
+  - 無任何程式讀取它們
+  - 只有 api/chat_sessions.py 寫完整四個；life_stream_service 只寫 job_id
+  - 一般貼文的既有資料裡沒有 published_at / ig_media_id / error_message 這三個鍵
+
+把它們從程式與既有 JSON 移除是另一件事（涉及既有資料相容性），尚未進行。
 """
 import json
 import uuid
@@ -111,7 +138,7 @@ def update_post_fields(persona_id: str, post_id: str, **kwargs) -> bool:
 
 
 def update_post_status(persona_id: str, post_id: str, status: str) -> bool:
-    """更新單篇貼文狀態（draft / scheduled / publishing / published / failed）"""
+    """更新單篇貼文狀態（實際會出現的是 draft / scheduled，見模組說明）"""
     return update_post_fields(persona_id, post_id, status=status)
 
 
