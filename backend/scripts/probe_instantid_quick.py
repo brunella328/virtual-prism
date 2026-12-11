@@ -11,6 +11,13 @@ InstantID 快速參數測試（選項 B - 修正版）
    跑它只會花錢驗證一個已經做出的決定。保留僅供歷史參考。
    現行的真實感掃描請用 sweep_realism_params.py。
 
+⚠️ 為什麼這支自己組 Replicate 請求（#612）
+   其他腳本都改走 comfyui_service，但這支不行：它探測的 InstantID 模型
+   需要寫死的 version hash，而 service 層沒有任何 InstantID 函式
+   ——generate_image_instantid 已於 f7789a0 隨 IG 時代一起刪除。
+   沒有東西可以呼叫，所以這份重複無法消除，除非讓已淘汰的模型復活。
+   tests/test_probe_scripts_use_service.py 把這支列為唯一的記錄在案例外。
+
 ⚠️ 這不是自動化測試，不要讓 pytest 收集它。
    會呼叫 Replicate 真的生圖、需要 REPLICATE_API_TOKEN、打外部網路。
    檔名與函式名刻意避開 test_*（brunella328/my-first-business#609）。
