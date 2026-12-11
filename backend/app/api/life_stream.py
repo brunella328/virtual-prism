@@ -158,7 +158,6 @@ async def generate_post(
 async def get_schedule(persona_id: str):
     """讀取排程（schedule_storage 為 source of truth）
     status / scheduled_at 均持久化在 JSON，不需 runtime cross-reference。
-    （job_id 是 APScheduler 移除後的殘留欄位，永遠為 None——見 schedule_storage 說明）
     """
     _verify_persona(persona_id)
     from app.services.schedule_storage import load_schedule
