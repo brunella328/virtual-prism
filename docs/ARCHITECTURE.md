@@ -51,8 +51,9 @@ flowchart LR
 
 貼文存在 `backend/data/` 的排程 JSON，欄位定義以 `backend/app/services/schedule_storage.py` 的 docstring 為準。
 
-排程檔的寫入規則（#628）：
-- 寫入是原子的：先寫暫存檔、fsync，再 `os.replace`。程序在任何時間點被停掉（例如重新部署），檔案不是舊的完整內容就是新的完整內容。
+**所有 JSON 檔**（使用者、Persona、排程、聊天 session）都經由 `app/services/atomic_file.py` 原子寫入：先寫暫存檔、fsync，再 `os.replace`。程序在任何時間點被停掉（例如重新部署），檔案不是舊的完整內容就是新的完整內容。暫存檔名是 `.{原檔名}.XXXX.tmp`，不會被各處的 `glob("*.json")` 掃到。不要再用 `open(path, "w")` 直接覆寫，`tests/test_atomic_writes.py` 會擋。
+
+排程檔另外的規則（#628）：
 - 每份排程有一個鎖檔 `.{persona_id}.lock`，用 `fcntl.flock` 互斥，跨執行緒、跨程序都有效，所以之後開多個 worker 也不會互相覆蓋。
 - 要改既有排程一律用 `editing_schedule()` 或 `append_posts()`，讀、改、寫都在鎖內完成；不要自己 `load_schedule` 再 `save_schedule`。鎖是同步的，區塊內不可 `await`。
 - 讀不懂的排程檔不會當成空排程：`load_schedule` 丟 `ScheduleCorruptError`，API 回 500，檔案原封不動留著人工救回。

@@ -15,6 +15,7 @@ Schema:
 }
 """
 import json
+from app.services.atomic_file import atomic_write_json
 import re
 import uuid
 from datetime import datetime, timezone
@@ -40,8 +41,7 @@ def _path(user_uuid: str) -> Path:
 
 def save_user(user: dict) -> None:
     _ensure_dir()
-    with open(_path(user["uuid"]), "w", encoding="utf-8") as f:
-        json.dump(user, f, ensure_ascii=False, indent=2)
+    atomic_write_json(_path(user["uuid"]), user)
 
 
 def get_user_by_uuid(user_uuid: str) -> Optional[dict]:

@@ -5,6 +5,7 @@ Persona Storage Service
 每個 persona 存為獨立的 JSON 檔案：data/personas/{persona_id}.json
 """
 import json
+from app.services.atomic_file import atomic_write_json
 import re
 import os
 from typing import List, Optional
@@ -41,8 +42,7 @@ def save_persona(persona_id: str, persona: PersonaCard) -> None:
     file_path = STORAGE_DIR / f"{persona_id}.json"
     
     # 轉換為 dict 並儲存
-    with open(file_path, 'w', encoding='utf-8') as f:
-        json.dump(persona.model_dump(), f, ensure_ascii=False, indent=2)
+    atomic_write_json(file_path, persona.model_dump())
 
 
 def load_persona(persona_id: str) -> Optional[PersonaCard]:

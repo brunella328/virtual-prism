@@ -6,6 +6,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from app.models.chat_session import ChatSession
+from app.services.atomic_file import atomic_write_json
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +29,7 @@ def _validate_session_id(session_id: str) -> None:
 def save_session(session: ChatSession) -> None:
     _ensure_dir()
     path = DATA_DIR / f"{session.id}.json"
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(session.model_dump(), f, ensure_ascii=False, indent=2)
+    atomic_write_json(path, session.model_dump())
 
 
 def load_session(session_id: str) -> ChatSession:

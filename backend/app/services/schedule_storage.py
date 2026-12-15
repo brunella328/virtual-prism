@@ -60,12 +60,13 @@ import uuid
 import fcntl
 import logging
 import os
-import tempfile
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, List, Optional
+
+from app.services.atomic_file import atomic_write_text
 
 STORAGE_DIR = Path(__file__).parent.parent.parent / "data" / "schedules"
 logger = logging.getLogger(__name__)
@@ -106,35 +107,6 @@ def _locked(persona_id: str) -> Iterator[None]:
         finally:
             depth[persona_id] = 0
             fcntl.flock(fh, fcntl.LOCK_UN)
-
-
-def _atomic_write(path: Path, text: str) -> None:
-    """先寫同目錄的暫存檔、fsync，再 os.replace。
-
-    程序在任何時間點被停掉，path 不是舊的完整內容就是新的完整內容，
-    不會只剩半個檔案；失敗時不留暫存檔。
-    """
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except FileNotFoundError:
-            pass
-        raise
-    try:
-        dir_fd = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(dir_fd)
-        finally:
-            os.close(dir_fd)
-    except OSError:
-        pass  # 有些檔案系統不支援對目錄 fsync；replace 本身已是原子的
 
 
 def _ensure_dir():
@@ -196,7 +168,7 @@ def save_schedule(persona_id: str, posts: List[dict]) -> None:
     }
     text = json.dumps(data, ensure_ascii=False, indent=2)
     with _locked(persona_id):
-        _atomic_write(STORAGE_DIR / f"{persona_id}.json", text)
+        atomic_write_text(STORAGE_DIR / f"{persona_id}.json", text)
 
 
 def load_schedule(persona_id: str) -> List[dict]:
