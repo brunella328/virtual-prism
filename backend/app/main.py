@@ -9,12 +9,13 @@ from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 load_dotenv()
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.api import genesis, life_stream, image, poc, auth, chat_sessions
+from app.api.deps import require_admin
 from app.services import backup_service, chat_session_cleanup
 
 logger = logging.getLogger(__name__)
@@ -204,9 +205,9 @@ async def health():
     }
 
 
-@app.post("/api/admin/backup")
+@app.post("/api/admin/backup", dependencies=[Depends(require_admin)])
 async def trigger_backup():
-    """Manual on-demand backup (requires X-Api-Key header)."""
+    """Manual on-demand backup (requires X-Admin-Key header)."""
     result = backup_service.run_backup()
     if result == "ok":
         return {"status": "ok", **backup_service.get_status()}
@@ -223,9 +224,9 @@ class ForceVerifyRequest(BaseModel):
     email: str
 
 
-@app.post("/api/admin/force-verify")
+@app.post("/api/admin/force-verify", dependencies=[Depends(require_admin)])
 def admin_force_verify(body: ForceVerifyRequest, response: Response):
-    """Admin：強制驗證帳號並回傳 JWT（需要 X-Api-Key header）"""
+    """Admin：強制驗證帳號並回傳 JWT（需要 X-Admin-Key header）"""
     from app.services import users_storage
     from app.api.auth import _create_token, _set_auth_cookie
     user = users_storage.get_user_by_email(body.email)
@@ -238,9 +239,9 @@ def admin_force_verify(body: ForceVerifyRequest, response: Response):
     _set_auth_cookie(response, token)
     return {"message": f"{body.email} 已強制驗證", "uuid": user["uuid"]}
 
-@app.post("/api/admin/quota/adjust")
+@app.post("/api/admin/quota/adjust", dependencies=[Depends(require_admin)])
 def admin_quota_adjust(body: QuotaAdjustRequest):
-    """Admin：調整用戶 quota（需要 X-Api-Key header）"""
+    """Admin：調整用戶 quota（需要 X-Admin-Key header）"""
     from app.services import users_storage
     if not body.add and not body.reset:
         return JSONResponse({"detail": "add 或 reset 至少提供一個"}, status_code=400)

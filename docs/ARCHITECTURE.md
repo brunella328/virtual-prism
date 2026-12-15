@@ -81,7 +81,20 @@ flowchart LR
 
 **備份** — 背景 asyncio 工作預設每 6 小時把 `data/` 打包成 tar.gz，本機預設保留 7 份；有設 `BACKUP_S3_BUCKET` 時同時上傳到 S3 相容儲存。也可用 `POST /api/admin/backup` 手動觸發。
 
-**API 存取控制** — 所有 `/api/*` 都先過全域的 `X-Api-Key` 中介層（少數公開路徑例外）；使用者身分以登入後的 JWT HttpOnly cookie 識別。
+**API 存取控制** — 分四層，定義在 `backend/app/api/deps.py`，每條路由屬於哪一層由 `backend/tests/test_authorization.py` 的 `ROUTE_POLICY` 表逐條列管，新路由沒宣告會讓 CI 失敗。
+
+| 層級 | 檢查 | 適用 |
+|------|------|------|
+| 前端識別 | `X-Api-Key` 中介層 | 所有 `/api/*`（註冊、登入等少數公開路徑例外） |
+| 登入 | JWT HttpOnly cookie | 所有資料端點 |
+| 擁有者 | `persona_id` 必須等於登入者的 uuid，否則 403 | 排程、Persona、圖文生成、聊天發文 |
+| Admin | `X-Admin-Key`，對應 `ADMIN_API_KEY` | `/api/admin/*` |
+
+`X-Api-Key` 會打包進前端 bundle，等於公開，它只用來擋掉不是我們前端發出的請求，**不是任何人的身分證明**。`ADMIN_API_KEY` 不出現在前端；未設定、或與 `API_SECRET_KEY` 相同時，admin 端點一律回 503。
+
+**一個帳號一個 Persona** — `persona_id` 就是使用者的 uuid。建立 Persona 時後端一律帶入登入者的 uuid，不接受其他值。
+
+**開發工具** — `POST /api/image/generate`、`POST /api/image/retest`、`POST /api/poc/model-comparison` 會花生圖費用又沒有額度限制，需要登入，且 `ENV=production` 時回 404。
 
 ## 已知的缺口
 
@@ -90,3 +103,4 @@ flowchart LR
 - `POST /api/life-stream/generate-schedule/:persona_id`（3 天批次）、`PATCH /api/life-stream/schedule/:persona_id/:post_id/scheduled-at`、`POST /api/image/generate`、`POST /api/image/retest` 沒有前端呼叫端。
 - `/schedule` 頁沒有任何導覽入口。
 - 沒有 Admin 後台畫面，三個 admin 端點都靠人工發 HTTP 請求。
+- 一鍵重繪（`POST /api/life-stream/regenerate/:content_id`）不計入額度，登入的使用者可以不限次數重繪。

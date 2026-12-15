@@ -50,12 +50,45 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true)
 
   useEffect(() => {
-    setState({
+    let cancelled = false
+    const stored = {
       userId: storage.getUserId(),
       email: storage.getEmail(),
       appearancePrompt: storage.getAppearancePrompt(),
-    })
-    setIsLoading(false)
+    }
+
+    // localStorage 沒有登入資料：不用問後端
+    if (!stored.userId) {
+      setState(stored)
+      setIsLoading(false)
+      return
+    }
+
+    // localStorage 只是「上次登入的是誰」的快取，真正的登入狀態在 HttpOnly cookie。
+    // cookie 過期而快取還在時，每個資料端點都會回 401——先向後端確認，
+    // 確認完才把 isLoading 放掉，頁面就不會帶著失效的登入狀態去打 API。
+    fetch(`${API_URL}/api/auth/me`, { credentials: 'include', headers: apiHeaders() })
+      .then(async res => {
+        if (cancelled) return
+        if (res.status === 401) {
+          storage.clearAll()
+          setState({ userId: null, email: null, appearancePrompt: '' })
+          return
+        }
+        if (!res.ok) { setState(stored); return }
+        // 以後端為準：快取裡若是另一個帳號，資料端點會因為 id 對不上而回 403
+        const me = await res.json()
+        if (me.uuid !== stored.userId || me.email !== stored.email) {
+          storage.setUserId(me.uuid)
+          storage.setEmail(me.email)
+        }
+        setState({ ...stored, userId: me.uuid, email: me.email })
+      })
+      // 後端暫時連不上不等於登出，保留快取
+      .catch(() => { if (!cancelled) setState(stored) })
+      .finally(() => { if (!cancelled) setIsLoading(false) })
+
+    return () => { cancelled = true }
   }, [])
 
   const loginWithEmail = useCallback(async (email: string, password: string) => {

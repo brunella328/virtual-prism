@@ -30,8 +30,9 @@ _METHODS = "GET|POST|PATCH|PUT|DELETE"
 _PATH_CHARS = r"[A-Za-z0-9_\-/:{}]"
 # 「POST /api/foo/:id」——流程圖節點與內文都用這個寫法
 _ENDPOINT_RE = re.compile(rf"\b({_METHODS})\s+(/{_PATH_CHARS}+)")
-# 沒寫 method 的「/api/foo」；後面接 * 或 ... 的是泛指，不是具體路徑
-_BARE_API_PATH_RE = re.compile(rf"(?<![\w.])(/api/{_PATH_CHARS}+)(?![*.]{{1,3}}\w*)")
+# 沒寫 method 的「/api/foo」。結尾帶 * 的（/api/admin/*）是泛指一組端點，
+# 第二個 group 會抓到那顆 *，改成比對「至少有一條路由以它開頭」
+_BARE_API_PATH_RE = re.compile(rf"(?<![\w.])(/api/{_PATH_CHARS}+)(\*)?")
 
 
 def _normalize(path: str) -> str:
@@ -87,14 +88,15 @@ class TestDocumentedEndpointsExist:
     @pytest.mark.parametrize("doc", DOC_FILES, ids=_rel)
     def test_every_bare_api_path_is_a_real_route(self, doc):
         text = doc.read_text(encoding="utf-8")
-        missing = sorted(
-            {
-                path
-                for path in _BARE_API_PATH_RE.findall(text)
-                if _normalize(path) not in REGISTERED_PATHS
-            }
-        )
-        assert not missing, f"{_rel(doc)} 提到不存在的 API 路徑：{missing}"
+        missing = set()
+        for path, wildcard in _BARE_API_PATH_RE.findall(text):
+            if wildcard:
+                prefix = _normalize(path) + "/"
+                if not any(route.startswith(prefix) for route in REGISTERED_PATHS):
+                    missing.add(path + "*")
+            elif _normalize(path) not in REGISTERED_PATHS:
+                missing.add(path)
+        assert not missing, f"{_rel(doc)} 提到不存在的 API 路徑：{sorted(missing)}"
 
     def test_docs_mention_at_least_the_core_endpoints(self):
         """確認 regex 真的有抓到東西，不是因為什麼都沒比對到才通過。"""

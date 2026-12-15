@@ -22,11 +22,31 @@ def _make_jpeg() -> io.BytesIO:
     return buf
 
 
+CURRENT_USER = {"uuid": "11111111-1111-4111-8111-111111111111", "email": "owner@example.com"}
+
+
 @pytest.fixture(scope="module")
 def client():
     from app.main import app
     with TestClient(app, raise_server_exceptions=True) as c:
         yield c
+
+
+@pytest.fixture(autouse=True)
+def logged_in_with_tmp_storage(tmp_path, monkeypatch):
+    """這些端點都要登入；persona 存到暫存目錄，不寫進真的 backend/data/。
+
+    授權本身（401／403）在 tests/test_authorization.py 測。
+    """
+    from app.main import app
+    from app.api.auth import get_current_user
+    import app.services.persona_storage as ps
+
+    monkeypatch.setattr(ps, "STORAGE_DIR", tmp_path / "personas")
+    monkeypatch.delenv("API_SECRET_KEY", raising=False)
+    app.dependency_overrides[get_current_user] = lambda: CURRENT_USER
+    yield
+    app.dependency_overrides.pop(get_current_user, None)
 
 
 # ── Fixtures: fake Anthropic responses ───────────────────────────────────────
@@ -217,7 +237,7 @@ class TestConfirmPersona:
         assert resp.status_code == 200
         data = resp.json()
         assert data["status"] == "locked"
-        assert "persona_id" in data
+        assert data["persona_id"] == CURRENT_USER["uuid"]
         assert data["persona"]["name"] == self.VALID_PERSONA["name"]
 
     def test_confirm_persona_missing_field_returns_422(self, client):

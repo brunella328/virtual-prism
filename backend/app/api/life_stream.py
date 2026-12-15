@@ -5,6 +5,7 @@ import anthropic
 import logging
 from app.services import life_stream_service, users_storage
 from app.api.auth import get_current_user
+from app.api.deps import assert_owns_persona, require_persona_owner
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -28,7 +29,7 @@ class RegenerateRequest(BaseModel):
 async def generate_schedule(
     persona_id: str,
     req: GenerateScheduleRequest,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_persona_owner),
 ):
     _verify_persona(persona_id)
     """T6: 根據人設自動規劃 3 天圖文內容（含生圖）"""
@@ -96,7 +97,7 @@ async def generate_post(
     user_hint: str = Form(""),
     content_type: Optional[str] = Form(None),
     reference_image: Optional[UploadFile] = File(None),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_persona_owner),
 ):
     """月曆模式：為指定日期生成單篇貼文（append，不覆蓋現有排程）
     
@@ -155,7 +156,7 @@ async def generate_post(
 
 
 @router.get("/schedule/{persona_id}")
-async def get_schedule(persona_id: str):
+async def get_schedule(persona_id: str, _owner: dict = Depends(require_persona_owner)):
     """讀取排程（schedule_storage 為 source of truth）
     status / scheduled_at 均持久化在 JSON，不需 runtime cross-reference。
     """
@@ -166,7 +167,7 @@ async def get_schedule(persona_id: str):
 
 
 class UpdatePostStatusRequest(BaseModel):
-    status: str  # draft / approved / rejected
+    status: str  # draft / scheduled / shared
 
 
 class UpdatePostContentRequest(BaseModel):
@@ -184,7 +185,12 @@ class UpdatePostScheduledAtRequest(BaseModel):
 
 
 @router.patch("/schedule/{persona_id}/{post_id}/status")
-async def update_post_status(persona_id: str, post_id: str, req: UpdatePostStatusRequest):
+async def update_post_status(
+    persona_id: str,
+    post_id: str,
+    req: UpdatePostStatusRequest,
+    _owner: dict = Depends(require_persona_owner),
+):
     """更新單篇貼文狀態"""
     from app.services.schedule_storage import update_post_status
     ok = update_post_status(persona_id, post_id, req.status)
@@ -194,7 +200,12 @@ async def update_post_status(persona_id: str, post_id: str, req: UpdatePostStatu
 
 
 @router.patch("/schedule/{persona_id}/{post_id}/content")
-async def update_post_content(persona_id: str, post_id: str, req: UpdatePostContentRequest):
+async def update_post_content(
+    persona_id: str,
+    post_id: str,
+    req: UpdatePostContentRequest,
+    _owner: dict = Depends(require_persona_owner),
+):
     """更新單篇貼文的文案與重繪方向（scene_prompt）"""
     _verify_persona(persona_id)
     from app.services.schedule_storage import update_post_content
@@ -205,7 +216,12 @@ async def update_post_content(persona_id: str, post_id: str, req: UpdatePostCont
 
 
 @router.patch("/schedule/{persona_id}/{post_id}/scheduled-at")
-async def update_post_scheduled_at(persona_id: str, post_id: str, req: UpdatePostScheduledAtRequest):
+async def update_post_scheduled_at(
+    persona_id: str,
+    post_id: str,
+    req: UpdatePostScheduledAtRequest,
+    _owner: dict = Depends(require_persona_owner),
+):
     """手動覆寫排程時間（一般由 schedule_post 自動處理）"""
     from app.services.schedule_storage import update_post_scheduled_at
     ok = update_post_scheduled_at(persona_id, post_id, req.scheduled_at)
@@ -215,7 +231,12 @@ async def update_post_scheduled_at(persona_id: str, post_id: str, req: UpdatePos
 
 
 @router.patch("/schedule/{persona_id}/{post_id}/image")
-async def update_post_image(persona_id: str, post_id: str, req: UpdatePostImageRequest):
+async def update_post_image(
+    persona_id: str,
+    post_id: str,
+    req: UpdatePostImageRequest,
+    _owner: dict = Depends(require_persona_owner),
+):
     """套用重繪結果：持久化新的 image_url 與 image_prompt"""
     _verify_persona(persona_id)
     from app.services.schedule_storage import update_post_image
@@ -232,8 +253,12 @@ async def regenerate(
     instruction: str = Form(""),
     persona_id: str = Form(""),
     reference_image: Optional[UploadFile] = File(None),
+    current_user: dict = Depends(get_current_user),
 ):
     """一鍵重繪：用正確的 scene_prompt + face_image_url 重新生圖"""
+    # persona_id 決定用誰的臉照與外觀 prompt，只能是自己的
+    if persona_id:
+        assert_owns_persona(persona_id, current_user)
     ref_url = ""
     if reference_image:
         from app.services.cloudinary_service import upload_file_bytes

@@ -13,7 +13,7 @@ flowchart TD
     G9{{Replicate}}:::ext
     G10[(Schedule JSON Store)]:::store
 
-    subgraph DEV["開發用 — 沒有前端入口"]
+    subgraph DEV["開發用 — 沒有前端入口，production 回 404"]
         G5[POST /api/image/generate]:::api
         G6[POST /api/image/retest]:::api
         G7{{Hive AI Detector}}:::ext

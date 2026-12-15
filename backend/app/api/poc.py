@@ -2,7 +2,7 @@
 POC API — Model Comparison
 用於測試不同模型的生成品質差異
 """
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 import asyncio
 import httpx
@@ -12,7 +12,10 @@ import time
 from typing import Optional, List
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/poc", tags=["POC"])
+from app.api.deps import require_dev_tools
+
+# 模型比較是開發工具：production 不開放（見 deps.require_dev_tools）
+router = APIRouter(prefix="/poc", tags=["POC"], dependencies=[Depends(require_dev_tools)])
 
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "")
 REPLICATE_BASE = "https://api.replicate.com/v1"

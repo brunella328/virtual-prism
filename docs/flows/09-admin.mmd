@@ -8,7 +8,7 @@ flowchart TD
     classDef store    fill:#15803d,color:#fff,stroke:#14532d,rx:4
 
     K0(["維運人員 — 手動 HTTP 呼叫"]):::screen
-    KG{X-Api-Key 中介層}
+    KG{"X-Admin-Key\n對應 ADMIN_API_KEY"}
     K1[POST /api/admin/quota/adjust]:::api
     K2[POST /api/admin/force-verify]:::api
     K3[POST /api/admin/backup]:::api
@@ -20,7 +20,7 @@ flowchart TD
     K9["GET /health\n回報 rate limiter 與備份狀態"]:::api
 
     K0 --> KG
-    KG -->|key 不符 → 401| K0
+    KG -->|"key 不符 → 401\n未設定 → 503"| K0
     KG --> K1 & K2 & K3
     K1 -->|"add：posts_generated 減去額度\nreset：歸零"| K4
     K2 -->|"email_verified = true\n並回傳 JWT cookie"| K4

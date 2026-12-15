@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from typing import Optional
 
 from app.api.auth import get_current_user
+from app.api.deps import assert_owns_persona
 from app.models.chat_session import ChatSession
 from app.services.chat_session_storage import (
     save_session,
@@ -46,7 +47,8 @@ QUESTION_PROMPT_TEMPLATE = """你是一個專業的寫作教練，擅長幫助�
 
 
 def _check_session_owner(session: ChatSession, current_user: dict) -> None:
-    if session.user_id and session.user_id != current_user["uuid"]:
+    # 沒有 user_id 的 session 不屬於任何人，也就不屬於你——不放行
+    if session.user_id != current_user["uuid"]:
         raise HTTPException(status_code=403, detail="Access denied")
 
 
@@ -65,6 +67,8 @@ async def create_chat_session(
         raise HTTPException(status_code=400, detail="話題不能為空")
     if not req.persona_id.strip():
         raise HTTPException(status_code=400, detail="persona_id 不能為空")
+    # publish 會把貼文寫進這個 persona 的排程，所以只能是自己的
+    assert_owns_persona(req.persona_id, current_user)
 
     prompt = QUESTION_PROMPT_TEMPLATE.format(topic=req.topic.strip())
 

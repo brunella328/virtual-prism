@@ -10,6 +10,7 @@ from app.main import app
 client = TestClient(app)
 
 API_KEY = "test-api-key"
+ADMIN_KEY = "test-admin-key"
 
 
 def _mock_user(email: str, posts_generated: int = 3) -> dict:
@@ -30,12 +31,12 @@ class TestAdminQuotaAdjust:
 
         with patch("app.services.users_storage.get_user_by_email", return_value=user), \
              patch("app.services.users_storage.save_user") as mock_save, \
-             patch.dict("os.environ", {"API_SECRET_KEY": API_KEY}):
+             patch.dict("os.environ", {"API_SECRET_KEY": API_KEY, "ADMIN_API_KEY": ADMIN_KEY}):
 
             res = client.post(
                 "/api/admin/quota/adjust",
                 json={"email": "test@example.com", "add": 3},
-                headers={"X-Api-Key": API_KEY},
+                headers={"X-Api-Key": API_KEY, "X-Admin-Key": ADMIN_KEY},
             )
 
         assert res.status_code == 200
@@ -50,12 +51,12 @@ class TestAdminQuotaAdjust:
 
         with patch("app.services.users_storage.get_user_by_email", return_value=user), \
              patch("app.services.users_storage.save_user"), \
-             patch.dict("os.environ", {"API_SECRET_KEY": API_KEY}):
+             patch.dict("os.environ", {"API_SECRET_KEY": API_KEY, "ADMIN_API_KEY": ADMIN_KEY}):
 
             res = client.post(
                 "/api/admin/quota/adjust",
                 json={"email": "test@example.com", "add": 10},
-                headers={"X-Api-Key": API_KEY},
+                headers={"X-Api-Key": API_KEY, "X-Admin-Key": ADMIN_KEY},
             )
 
         assert res.status_code == 200
@@ -67,12 +68,12 @@ class TestAdminQuotaAdjust:
 
         with patch("app.services.users_storage.get_user_by_email", return_value=user), \
              patch("app.services.users_storage.save_user"), \
-             patch.dict("os.environ", {"API_SECRET_KEY": API_KEY}):
+             patch.dict("os.environ", {"API_SECRET_KEY": API_KEY, "ADMIN_API_KEY": ADMIN_KEY}):
 
             res = client.post(
                 "/api/admin/quota/adjust",
                 json={"email": "test@example.com", "reset": True},
-                headers={"X-Api-Key": API_KEY},
+                headers={"X-Api-Key": API_KEY, "X-Admin-Key": ADMIN_KEY},
             )
 
         assert res.status_code == 200
@@ -81,30 +82,30 @@ class TestAdminQuotaAdjust:
     def test_user_not_found_returns_404(self):
         """email 不存在回傳 404"""
         with patch("app.services.users_storage.get_user_by_email", return_value=None), \
-             patch.dict("os.environ", {"API_SECRET_KEY": API_KEY}):
+             patch.dict("os.environ", {"API_SECRET_KEY": API_KEY, "ADMIN_API_KEY": ADMIN_KEY}):
 
             res = client.post(
                 "/api/admin/quota/adjust",
                 json={"email": "nobody@example.com", "reset": True},
-                headers={"X-Api-Key": API_KEY},
+                headers={"X-Api-Key": API_KEY, "X-Admin-Key": ADMIN_KEY},
             )
 
         assert res.status_code == 404
 
     def test_missing_add_and_reset_returns_400(self):
         """add 和 reset 都未提供回傳 400"""
-        with patch.dict("os.environ", {"API_SECRET_KEY": API_KEY}):
+        with patch.dict("os.environ", {"API_SECRET_KEY": API_KEY, "ADMIN_API_KEY": ADMIN_KEY}):
             res = client.post(
                 "/api/admin/quota/adjust",
                 json={"email": "test@example.com"},
-                headers={"X-Api-Key": API_KEY},
+                headers={"X-Api-Key": API_KEY, "X-Admin-Key": ADMIN_KEY},
             )
 
         assert res.status_code == 400
 
     def test_missing_api_key_returns_401(self):
         """無 X-Api-Key 回傳 401"""
-        with patch.dict("os.environ", {"API_SECRET_KEY": API_KEY}):
+        with patch.dict("os.environ", {"API_SECRET_KEY": API_KEY, "ADMIN_API_KEY": ADMIN_KEY}):
             res = client.post(
                 "/api/admin/quota/adjust",
                 json={"email": "test@example.com", "reset": True},

@@ -122,7 +122,7 @@ class TestCreateChatSession:
         with _patch_claude(return_value=_claude_reply(json.dumps(questions, ensure_ascii=False))):
             res = client.post(
                 "/api/chat-sessions",
-                json={"persona_id": "persona-1", "topic": "創業那年"},
+                json={"persona_id": CURRENT_USER["uuid"], "topic": "創業那年"},
             )
 
         assert res.status_code == 200
@@ -134,11 +134,11 @@ class TestCreateChatSession:
         with _patch_claude(return_value=_claude_reply('["Q1", "Q2"]')):
             res = client.post(
                 "/api/chat-sessions",
-                json={"persona_id": "persona-9", "topic": "  創業那年  "},
+                json={"persona_id": CURRENT_USER["uuid"], "topic": "  創業那年  "},
             )
 
         session = _reload(res.json()["session_id"])
-        assert session.persona_id == "persona-9"
+        assert session.persona_id == CURRENT_USER["uuid"]
         assert session.topic == "創業那年"            # trimmed
         assert session.user_id == CURRENT_USER["uuid"]
         assert session.questions == ["Q1", "Q2"]
@@ -149,14 +149,14 @@ class TestCreateChatSession:
         with patch("app.api.chat_sessions.client_anthropic.messages.create", new=mock):
             client.post(
                 "/api/chat-sessions",
-                json={"persona_id": "p1", "topic": "深夜的台北街頭"},
+                json={"persona_id": CURRENT_USER["uuid"], "topic": "深夜的台北街頭"},
             )
         prompt = mock.await_args.kwargs["messages"][0]["content"]
         assert "深夜的台北街頭" in prompt
 
     @pytest.mark.parametrize("payload", [
-        {"persona_id": "p1", "topic": ""},
-        {"persona_id": "p1", "topic": "   "},
+        {"persona_id": CURRENT_USER["uuid"], "topic": ""},
+        {"persona_id": CURRENT_USER["uuid"], "topic": "   "},
     ])
     def test_blank_topic_is_rejected(self, as_logged_in_user, tmp_sessions, payload):
         with _patch_claude(return_value=_claude_reply('["Q1"]')) as mock:
@@ -180,7 +180,7 @@ class TestCreateChatSession:
         with _patch_claude(return_value=_claude_reply(raw)):
             res = client.post(
                 "/api/chat-sessions",
-                json={"persona_id": "p1", "topic": "創業那年"},
+                json={"persona_id": CURRENT_USER["uuid"], "topic": "創業那年"},
             )
         assert res.status_code == 200
         assert res.json()["questions"] == ["為什麼創業？", "學到什麼？"]
@@ -190,7 +190,7 @@ class TestCreateChatSession:
         with _patch_claude(return_value=_claude_reply(raw)):
             res = client.post(
                 "/api/chat-sessions",
-                json={"persona_id": "p1", "topic": "創業那年"},
+                json={"persona_id": CURRENT_USER["uuid"], "topic": "創業那年"},
             )
         assert res.status_code == 200
         assert res.json()["questions"] == ["好問題", "另一個好問題"]
@@ -201,7 +201,7 @@ class TestCreateChatSession:
         with _patch_claude(return_value=_claude_reply('{"questions": ["Q1", "Q2"]}')):
             res = client.post(
                 "/api/chat-sessions",
-                json={"persona_id": "p1", "topic": "創業那年"},
+                json={"persona_id": CURRENT_USER["uuid"], "topic": "創業那年"},
             )
         assert res.status_code == 200
         assert res.json()["questions"] == ["Q1", "Q2"]
@@ -216,7 +216,7 @@ class TestCreateChatSession:
         with _patch_claude(return_value=_claude_reply(raw)):
             res = client.post(
                 "/api/chat-sessions",
-                json={"persona_id": "p1", "topic": "創業那年"},
+                json={"persona_id": CURRENT_USER["uuid"], "topic": "創業那年"},
             )
         assert res.status_code == 500
         assert res.json()["detail"]["error"] == "PARSE_ERROR"
@@ -225,7 +225,7 @@ class TestCreateChatSession:
         with _patch_claude(side_effect=_rate_limit_error()):
             res = client.post(
                 "/api/chat-sessions",
-                json={"persona_id": "p1", "topic": "創業那年"},
+                json={"persona_id": CURRENT_USER["uuid"], "topic": "創業那年"},
             )
         assert res.status_code == 429
         assert res.json()["detail"]["error"] == "API_RATE_LIMIT"
@@ -234,7 +234,7 @@ class TestCreateChatSession:
         with _patch_claude(side_effect=RuntimeError("boom")):
             res = client.post(
                 "/api/chat-sessions",
-                json={"persona_id": "p1", "topic": "創業那年"},
+                json={"persona_id": CURRENT_USER["uuid"], "topic": "創業那年"},
             )
         assert res.status_code == 500
         assert res.json()["detail"]["error"] == "CLAUDE_ERROR"
@@ -243,7 +243,7 @@ class TestCreateChatSession:
         with _patch_claude(side_effect=RuntimeError("sk-ant-secret-key-in-trace")):
             res = client.post(
                 "/api/chat-sessions",
-                json={"persona_id": "p1", "topic": "創業那年"},
+                json={"persona_id": CURRENT_USER["uuid"], "topic": "創業那年"},
             )
         assert "sk-ant-secret" not in res.text
 
@@ -252,7 +252,7 @@ class TestAuthenticationRequired:
     """No dependency override here — the real cookie-JWT check must reject."""
 
     def test_create_requires_login(self, tmp_sessions):
-        res = client.post("/api/chat-sessions", json={"persona_id": "p1", "topic": "創業那年"})
+        res = client.post("/api/chat-sessions", json={"persona_id": CURRENT_USER["uuid"], "topic": "創業那年"})
         assert res.status_code == 401
 
     def test_get_requires_login(self, tmp_sessions):
@@ -304,11 +304,11 @@ class TestGetChatSession:
         res = client.get(f"/api/chat-sessions/{session.id}")
         assert res.status_code == 403
 
-    def test_legacy_session_without_owner_is_readable(self, as_logged_in_user, tmp_sessions):
-        """Sessions created before user_id existed have no owner — not locked out."""
+    def test_session_without_owner_is_not_readable(self, as_logged_in_user, tmp_sessions):
+        """A session with no owner belongs to nobody — any logged-in user could otherwise read it."""
         session = _store(user_id=None)
         res = client.get(f"/api/chat-sessions/{session.id}")
-        assert res.status_code == 200
+        assert res.status_code == 403
 
 
 # ── T2: answers ───────────────────────────────────────────────────────────────

@@ -1,14 +1,16 @@
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from app.services import comfyui_service
 from app.services.ai_detector_service import detect_ai_image
+from app.api.deps import require_dev_tools
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter()
+# 開發用的生圖／回測：沒有額度限制，production 不開放（見 deps.require_dev_tools）
+router = APIRouter(dependencies=[Depends(require_dev_tools)])
 
 
 class GenerateRequest(BaseModel):

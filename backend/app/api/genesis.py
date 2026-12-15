@@ -1,9 +1,11 @@
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
 from typing import List, Optional
 from pydantic import BaseModel
 import logging
 from app.models.persona import PersonaCreate, PersonaCard, PersonaResponse
 from app.services import genesis_service
+from app.api.auth import get_current_user
+from app.api.deps import assert_owns_persona, require_persona_owner
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -11,6 +13,7 @@ logger = logging.getLogger(__name__)
 @router.post("/analyze-appearance")
 async def analyze_appearance(
     images: List[UploadFile] = File(...),
+    current_user: dict = Depends(get_current_user),
 ):
     """T2: 視覺反推 — 分析上傳圖片，輸出外觀描述 Prompt"""
     if len(images) > 3:
@@ -45,15 +48,21 @@ async def create_persona(
     persona_id: Optional[str] = Form(None),
     reference_image: Optional[UploadFile] = File(None),
     content_types: Optional[str] = Form(None),
+    current_user: dict = Depends(get_current_user),
 ):
     """T3: 人設稜鏡 — 一句話描述生成完整人設 JSON
 
-    persona_id: optional, 自定義 persona ID
+    persona_id: optional；一個帳號一個 persona，id 一律是登入者的 uuid。
+                有傳就必須等於自己的 uuid，沒傳就自動帶入。
     reference_image: optional, 參考人臉圖片（用於 InstantID）
     content_types: optional, 預設內容類型（JSON array string，例如：["educational","entertainment"]）
 
     ⚠️ 此 API 會自動保存 persona 到存儲系統
     """
+    if persona_id:
+        assert_owns_persona(persona_id, current_user)
+    persona_id = current_user["uuid"]
+
     # 解析 content_types（若提供）- 在 try 外處理以正確返回 400
     content_types_list = None
     if content_types:
@@ -134,7 +143,7 @@ async def create_persona(
         )
 
 @router.get("/persona/{persona_id}")
-async def get_persona(persona_id: str):
+async def get_persona(persona_id: str, _owner: dict = Depends(require_persona_owner)):
     """讀取已存儲的人設"""
     from app.services.persona_storage import load_persona
     persona = load_persona(persona_id)
@@ -144,8 +153,11 @@ async def get_persona(persona_id: str):
 
 
 @router.post("/confirm-persona")
-async def confirm_persona(persona: PersonaCard):
-    """T4: 確認並鎖定人設"""
+async def confirm_persona(persona: PersonaCard, current_user: dict = Depends(get_current_user)):
+    """T4: 確認並鎖定人設（只能存成自己的 persona）"""
+    if persona.id:
+        assert_owns_persona(persona.id, current_user)
+    persona = persona.model_copy(update={"id": current_user["uuid"]})
     return await genesis_service.confirm_persona(persona)
 
 
@@ -160,7 +172,11 @@ class PersonaUpdateRequest(BaseModel):
 
 
 @router.patch("/persona/{persona_id}")
-async def update_persona(persona_id: str, req: PersonaUpdateRequest):
+async def update_persona(
+    persona_id: str,
+    req: PersonaUpdateRequest,
+    _owner: dict = Depends(require_persona_owner),
+):
     """更新人設欄位（部分更新）"""
     from app.services.persona_storage import load_persona, save_persona
     persona = load_persona(persona_id)
@@ -177,7 +193,11 @@ class ChatStyleUpdate(BaseModel):
 
 
 @router.patch("/persona/{persona_id}/chat-style")
-async def update_chat_style(persona_id: str, body: ChatStyleUpdate):
+async def update_chat_style(
+    persona_id: str,
+    body: ChatStyleUpdate,
+    _owner: dict = Depends(require_persona_owner),
+):
     """T4：更新 Persona 的聊天發文風格設定（prompt + 參考圖 URL）"""
     from app.services.persona_storage import load_persona, save_persona
     persona = load_persona(persona_id)

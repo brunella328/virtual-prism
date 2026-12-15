@@ -93,6 +93,7 @@ uvicorn app.main:app --reload
 ```
 
 `.env` 至少要填 `JWT_SECRET_KEY`、`ANTHROPIC_API_KEY`、`REPLICATE_API_TOKEN` 與三個 `CLOUDINARY_*`。
+要用 `/api/admin/*` 就另外設 `ADMIN_API_KEY`（沒設時 admin 端點回 503）；它不能與 `API_SECRET_KEY` 相同，也不要放進前端。
 `JWT_SECRET_KEY` 沒設定時本機會用不安全的預設值，`ENV=production` 時則拒絕啟動。
 每個變數的用途與預設值都寫在 [backend/.env.example](backend/.env.example)。
 
