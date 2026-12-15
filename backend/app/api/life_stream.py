@@ -32,22 +32,29 @@ async def generate_schedule(
     current_user: dict = Depends(require_persona_owner),
     _rate_limit: dict = Depends(rate_limit_per_user("generate-schedule", 2, 60)),
 ):
+    """T6: 根據人設自動規劃 SCHEDULE_DAYS 天圖文內容（含生圖）"""
     _verify_persona(persona_id)
-    """T6: 根據人設自動規劃 3 天圖文內容（含生圖）"""
     generated = current_user.get("posts_generated", 0)
     if generated >= POST_QUOTA:
         raise HTTPException(
             status_code=403,
             detail=f"已達生成上限（{POST_QUOTA} 篇）。感謝使用 Virtual Prism！",
         )
+    # 一整批要 SCHEDULE_DAYS 篇；剩的不夠就不生成，避免總數超過上限
+    remaining = POST_QUOTA - generated
+    batch_size = life_stream_service.SCHEDULE_DAYS
+    if remaining < batch_size:
+        raise HTTPException(
+            status_code=403,
+            detail=f"剩餘額度 {remaining} 篇，不足以批次生成 {batch_size} 篇，請改用單篇新增。",
+        )
     try:
         result = await life_stream_service.generate_weekly_schedule(
             persona_id=persona_id,
             appearance_prompt=req.appearance_prompt or "",
         )
-        # 計算本次實際生成篇數並更新配額
-        post_count = len(result.get("posts", [])) if isinstance(result, dict) else 1
-        users_storage.increment_posts_generated(current_user["uuid"], post_count)
+        # 依實際產出篇數扣額度（service 回傳的鍵是 schedule；之前讀 posts，永遠扣 0 篇）
+        users_storage.increment_posts_generated(current_user["uuid"], len(result["schedule"]))
         return result
     except ValueError as e:
         # Persona 不存在或 JSON 格式錯誤

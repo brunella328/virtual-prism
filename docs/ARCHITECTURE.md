@@ -75,7 +75,7 @@ flowchart LR
 
 **V7 LDR realism prompt** — 所有生圖 prompt 都加上低動態範圍、「未修圖的手機照片」後綴，降低被判定為 AI 生成的機率。
 
-**額度** — 每個帳號最多生成 `POST_QUOTA = 3` 篇圖文。Admin 可用 `POST /api/admin/quota/adjust` 加額度或歸零。聊天發文不佔這個額度。
+**額度** — 每個帳號最多生成 `POST_QUOTA = 3` 篇圖文。單篇新增扣 1 篇；批次生成（`generate-schedule`）依實際產出篇數扣，一批固定最多 `SCHEDULE_DAYS = 3` 篇（模型多回的天數會被捨棄），剩餘額度不足一整批時回 403、不生成也不扣。Admin 可用 `POST /api/admin/quota/adjust` 加額度或歸零。聊天發文不佔這個額度。
 
 **聊天 session 不保留** — 聊天發文的問答只是產生長文的過程。`POST /api/chat-sessions/:session_id/publish` 寫完貼文就刪除 session；使用者中途離開的 session 由背景排程每 6 小時清一次，存活上限 24 小時（`CHAT_SESSION_TTL_HOURS`、`CHAT_SESSION_CLEANUP_INTERVAL_HOURS`）。
 
@@ -107,3 +107,4 @@ flowchart LR
 - `/schedule` 頁沒有任何導覽入口。
 - 沒有 Admin 後台畫面，三個 admin 端點都靠人工發 HTTP 請求。
 - 一鍵重繪（`POST /api/life-stream/regenerate/:content_id`）不計入額度，登入的使用者可以不限次數重繪。
+- 批次生成會**整個覆蓋**該 Persona 原本的排程，已有的貼文（例如不佔額度的聊天發文）會被刪掉。目前前端沒有批次生成的入口。

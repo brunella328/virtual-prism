@@ -215,6 +215,8 @@ async def generate_weekly_schedule(persona_id: str, appearance_prompt: str = "")
         system=SCHEDULE_PROMPT,
     )
     schedule = _extract_json_from_claude(message.content[0].text, start_char="[")
+    # 篇數不由模型決定：多回的天數不生圖、不扣額度
+    schedule = schedule[:SCHEDULE_DAYS]
 
     # Step 2: 循序生圖（避免 Replicate 限速）
     async def generate_day(item: dict, offset: int) -> dict:
@@ -247,9 +249,9 @@ async def generate_weekly_schedule(persona_id: str, appearance_prompt: str = "")
     days = []
     for i, item in enumerate(schedule):
         if i > 0:
-            logger.info(f"⏳ Waiting 10 seconds before generating day {i+1}/3...")
+            logger.info(f"⏳ Waiting 10 seconds before generating day {i+1}/{len(schedule)}...")
             await asyncio.sleep(10)
-        logger.info(f"🎨 Generating image for day {i+1}/3...")
+        logger.info(f"🎨 Generating image for day {i+1}/{len(schedule)}...")
         days.append(await generate_day(item, i))
 
     save_schedule(persona_id, days)
