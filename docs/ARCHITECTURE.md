@@ -96,7 +96,7 @@ flowchart LR
 
 **開發工具** — `POST /api/image/generate`、`POST /api/image/retest`、`POST /api/poc/model-comparison` 會花生圖費用又沒有額度限制，需要登入，且 `ENV=production` 時回 404。
 
-**頻率限制** — `POST /api/auth/register` 每個客戶端每小時 5 次、`POST /api/auth/login` 每 15 分鐘 10 次，超過回 429。「同一個客戶端」以 IP 判定，而請求裡的 header 是客戶端自己可以填的，所以只信任環境變數 `CLIENT_IP_HEADER` 指定、由前面那台代理設定的 header；沒設定時在 Railway 上用 `X-Real-IP`，其他環境只看連線來源位址。`X-Forwarded-For` 不會被讀取，`start.sh` 也用 `--no-proxy-headers` 讓 uvicorn 不去解讀它。服務在代理後面卻沒設對時，所有使用者會共用同一個額度，後端會記一行 warning。
+**頻率限制** — 分兩種，超過都回 429 並帶 `Retry-After`。登入後的端點依使用者計數，在登入與擁有者檢查之後才算，未登入的請求不占任何人的額度：`POST /api/genesis/analyze-appearance` 每人每分鐘 5 次、`POST /api/life-stream/generate-schedule/:persona_id` 每人每分鐘 2 次（`backend/app/api/deps.py` 的 `rate_limit_per_user`）。還沒登入的端點只能依 IP 計數：`POST /api/auth/register` 每小時 5 次、`POST /api/auth/login` 每 15 分鐘 10 次。「同一個客戶端」以 IP 判定，而請求裡的 header 是客戶端自己可以填的，所以只信任環境變數 `CLIENT_IP_HEADER` 指定、由前面那台代理設定的 header；沒設定時在 Railway 上用 `X-Real-IP`，其他環境只看連線來源位址。`X-Forwarded-For` 不會被讀取，`start.sh` 也用 `--no-proxy-headers` 讓 uvicorn 不去解讀它。服務在代理後面卻沒設對時，所有使用者會共用同一個額度，後端會記一行 warning。
 
 ## 已知的缺口
 

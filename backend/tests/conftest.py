@@ -34,7 +34,7 @@ def client(app):
 @pytest.fixture(autouse=True)
 def clear_rate_store():
     """Reset in-memory rate-limit store before each test to avoid cross-test pollution."""
-    from app.main import _rate_store
+    from app.services.rate_limiter import _rate_store
     _rate_store.clear()
     yield
     _rate_store.clear()

@@ -2,9 +2,6 @@ import asyncio
 import ipaddress
 import logging
 import os
-import time
-import uuid as _uuid
-from collections import defaultdict
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -61,60 +58,16 @@ _PUBLIC_PATHS = {
 # ---------------------------------------------------------------------------
 # Rate limiting — Redis (preferred) with in-memory fallback
 # ---------------------------------------------------------------------------
-# key_by: "persona" = last URL path segment, "ip" = client IP
+# 這裡只放「還沒登入、只能看 IP」的端點。登入後的端點依使用者計數，
+# 用 app/api/deps.py 的 rate_limit_per_user（在登入檢查之後才計數）。
 _RATE_LIMITS = {
-    "/api/genesis/analyze-appearance":     {"max": 5,  "window": 60,   "key_by": "persona"},
-    "/api/life-stream/generate-schedule/": {"max": 2,  "window": 60,   "key_by": "persona"},
     # 登入系統強化的 AC：註冊每 IP 每小時 5 次、登入每 IP 15 分鐘 10 次。
     # 改這兩個數字前先改 AC；tests/test_rate_limiting.py 把它們釘住。
-    "/api/auth/register":                  {"max": 5,  "window": 3600, "key_by": "ip"},
-    "/api/auth/login":                     {"max": 10, "window": 900,  "key_by": "ip"},
+    "/api/auth/register":                  {"max": 5,  "window": 3600},
+    "/api/auth/login":                     {"max": 10, "window": 900},
 }
 
-# Try to connect to Redis; fall back to in-memory if REDIS_URL is absent or unreachable.
-_redis = None
-_redis_url = os.getenv("REDIS_URL", "")
-if _redis_url:
-    try:
-        import redis as _redis_module
-        _redis = _redis_module.from_url(_redis_url, decode_responses=True, socket_connect_timeout=2)
-        _redis.ping()
-        logger.info("Rate limiter: connected to Redis at %s", _redis_url.split("@")[-1])
-    except Exception as exc:
-        logger.warning("Rate limiter: Redis unavailable (%s) — falling back to in-memory", exc)
-        _redis = None
-else:
-    logger.info("Rate limiter: REDIS_URL not set — using in-memory store")
-
-# In-memory fallback store (single-process only)
-_rate_store: dict = defaultdict(list)
-
-
-def _is_rate_limited(key: str, max_req: int, window: int) -> bool:
-    """
-    Sliding-window rate check.
-    Returns True if the request should be rejected (limit exceeded).
-    Uses Redis sorted-set when available, in-memory list otherwise.
-    """
-    if _redis is not None:
-        now = time.time()
-        pipe = _redis.pipeline()
-        pipe.zremrangebyscore(key, "-inf", now - window)   # evict stale entries
-        pipe.zcard(key)                                     # count remaining
-        _, count = pipe.execute()
-        if count >= max_req:
-            return True
-        # Allow — record this request
-        _redis.zadd(key, {str(_uuid.uuid4()): now})
-        _redis.expire(key, window + 1)
-        return False
-    else:
-        now = time.monotonic()
-        _rate_store[key] = [t for t in _rate_store[key] if now - t < window]
-        if len(_rate_store[key]) >= max_req:
-            return True
-        _rate_store[key].append(now)
-        return False
+from app.services.rate_limiter import backend_name as _rate_limiter_backend, is_rate_limited as _is_rate_limited  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -168,9 +121,7 @@ async def rate_limit_middleware(request: Request, call_next):
     path = request.url.path
     for prefix, limits in _RATE_LIMITS.items():
         if path.startswith(prefix):
-            client_ip = _client_ip(request)
-            segment = path.split("/")[-1]
-            key = f"rl:{prefix}:{client_ip if limits['key_by'] == 'ip' else (segment or client_ip)}"
+            key = f"rl:{prefix}:{_client_ip(request)}"
             if _is_rate_limited(key, limits["max"], limits["window"]):
                 return JSONResponse(
                     {"error": "rate_limit_exceeded", "detail": "請求過於頻繁，請稍後再試"},
@@ -244,7 +195,7 @@ async def health():
         "status": "ok",
         "service": "virtual-prism-api",
         "version": "0.1.0",
-        "rate_limiter": "redis" if _redis is not None else "memory",
+        "rate_limiter": _rate_limiter_backend(),
         "backup": backup_service.get_status(),
     }
 

@@ -74,3 +74,22 @@ def require_dev_tools(current_user: dict = Depends(get_current_user)) -> dict:
     if os.getenv("ENV", "development") == "production":
         raise HTTPException(status_code=404, detail="Not found")
     return current_user
+
+
+def rate_limit_per_user(name: str, max_requests: int, window_seconds: int):
+    """登入後依使用者 uuid 計數的限流。
+
+    放在登入（與擁有者）檢查之後：未登入的請求在那裡就被擋下，
+    不會占用任何人的額度；每位使用者各自計數，不會互相影響。
+    """
+    def dependency(current_user: dict = Depends(get_current_user)) -> dict:
+        from app.services.rate_limiter import is_rate_limited
+        key = f"rl:user:{name}:{current_user['uuid']}"
+        if is_rate_limited(key, max_requests, window_seconds):
+            raise HTTPException(
+                status_code=429,
+                detail="請求過於頻繁，請稍後再試",
+                headers={"Retry-After": str(window_seconds)},
+            )
+        return current_user
+    return dependency

@@ -5,7 +5,7 @@ import anthropic
 import logging
 from app.services import life_stream_service, users_storage
 from app.api.auth import get_current_user
-from app.api.deps import assert_owns_persona, require_persona_owner
+from app.api.deps import assert_owns_persona, require_persona_owner, rate_limit_per_user
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -30,6 +30,7 @@ async def generate_schedule(
     persona_id: str,
     req: GenerateScheduleRequest,
     current_user: dict = Depends(require_persona_owner),
+    _rate_limit: dict = Depends(rate_limit_per_user("generate-schedule", 2, 60)),
 ):
     _verify_persona(persona_id)
     """T6: 根據人設自動規劃 3 天圖文內容（含生圖）"""

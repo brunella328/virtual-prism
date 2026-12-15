@@ -4,17 +4,9 @@ import { useRouter } from 'next/navigation'
 import { useUser } from '@/contexts/UserContext'
 import { storage } from '@/lib/storage'
 import { apiHeaders } from '@/lib/api'
+import { analyzeAppearance, type AppearanceData } from '@/lib/appearance'
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
-
-interface AppearanceData {
-  facial_features: string
-  skin_tone: string
-  hair: string
-  body: string
-  style: string
-  image_prompt: string
-}
 
 interface ExamplePost {
   scene: string
@@ -99,11 +91,8 @@ export default function OnboardingPage() {
     try {
       let localAppearance: AppearanceData | null = null
       if (files && files.length > 0) {
-        const formData = new FormData()
-        Array.from(files).forEach(f => formData.append('images', f))
-        const res = await fetch(`${API}/api/genesis/analyze-appearance`, { method: 'POST', credentials: 'include', headers: apiHeaders(), body: formData })
-        const result = await res.json()
-        localAppearance = result.appearance
+        // 失敗（含被限流）會丟錯並停在輸入步驟，不會略過外觀分析繼續建 Persona
+        localAppearance = await analyzeAppearance(files)
         setAppearanceData(localAppearance)
       }
 

@@ -1,15 +1,12 @@
 """
-Rate limiting tests for #94.
+依 IP 的限流（app/main.py 的 middleware）：註冊、登入。
 
-1. test_analyze_appearance_rate_limited — 6th request returns 429
-2. test_generate_schedule_rate_limited  — 3rd request returns 429
-3. test_rate_limit_response_has_retry_after — 429 includes Retry-After header
+登入之後的端點依使用者計數，測試在 test_rate_limit_per_user.py。
 """
 import pytest
-from unittest.mock import patch, AsyncMock, MagicMock
 from starlette.testclient import TestClient
 
-from app.main import _rate_store
+from app.services.rate_limiter import _rate_store
 
 
 @pytest.fixture(autouse=True)
@@ -27,51 +24,6 @@ def client():
         yield c
 
 
-def _fake_analyze():
-    """Mock genesis_service.analyze_appearance to avoid real API calls."""
-    async def _inner(images):
-        return {"appearance_prompt": "test", "character_description": "test"}
-    return _inner
-
-
-class TestAnalyzeAppearanceRateLimit:
-    def test_fifth_request_allowed(self, client):
-        with patch("app.services.genesis_service.analyze_appearance", side_effect=_fake_analyze()):
-            for i in range(5):
-                resp = client.post(
-                    "/api/genesis/analyze-appearance",
-                    files=[("images", ("test.jpg", b"fake", "image/jpeg"))],
-                )
-                assert resp.status_code != 429, f"Request {i+1} was unexpectedly rate limited"
-
-    def test_sixth_request_returns_429(self, client):
-        with patch("app.services.genesis_service.analyze_appearance", side_effect=_fake_analyze()):
-            for _ in range(5):
-                client.post(
-                    "/api/genesis/analyze-appearance",
-                    files=[("images", ("test.jpg", b"fake", "image/jpeg"))],
-                )
-            resp = client.post(
-                "/api/genesis/analyze-appearance",
-                files=[("images", ("test.jpg", b"fake", "image/jpeg"))],
-            )
-        assert resp.status_code == 429
-        assert resp.json()["error"] == "rate_limit_exceeded"
-
-    def test_rate_limit_response_has_retry_after(self, client):
-        with patch("app.services.genesis_service.analyze_appearance", side_effect=_fake_analyze()):
-            for _ in range(5):
-                client.post(
-                    "/api/genesis/analyze-appearance",
-                    files=[("images", ("test.jpg", b"fake", "image/jpeg"))],
-                )
-            resp = client.post(
-                "/api/genesis/analyze-appearance",
-                files=[("images", ("test.jpg", b"fake", "image/jpeg"))],
-            )
-        assert "retry-after" in resp.headers or "Retry-After" in resp.headers
-
-
 # --------------------------------------------------------------------------- #
 # 登入系統強化的 AC（my-first-business#146）：
 #   AC1 /register 同一 IP 每小時超過 5 次 → 429
@@ -85,8 +37,10 @@ class TestAnalyzeAppearanceRateLimit:
 class TestAuthRateLimits:
     def test_limits_match_the_acceptance_criteria(self):
         from app.main import _RATE_LIMITS
-        assert _RATE_LIMITS["/api/auth/register"] == {"max": 5, "window": 3600, "key_by": "ip"}
-        assert _RATE_LIMITS["/api/auth/login"] == {"max": 10, "window": 900, "key_by": "ip"}
+        assert _RATE_LIMITS == {
+            "/api/auth/register": {"max": 5, "window": 3600},
+            "/api/auth/login": {"max": 10, "window": 900},
+        }, "middleware 只放還沒登入的端點；登入後的端點用 rate_limit_per_user（#624）"
 
     def test_register_allows_five_per_hour(self, client):
         for i in range(5):

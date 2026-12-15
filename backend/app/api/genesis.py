@@ -5,7 +5,7 @@ import logging
 from app.models.persona import PersonaCreate, PersonaCard, PersonaResponse
 from app.services import genesis_service
 from app.api.auth import get_current_user
-from app.api.deps import assert_owns_persona, require_persona_owner
+from app.api.deps import assert_owns_persona, require_persona_owner, rate_limit_per_user
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 @router.post("/analyze-appearance")
 async def analyze_appearance(
     images: List[UploadFile] = File(...),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(rate_limit_per_user("analyze-appearance", 5, 60)),
 ):
     """T2: 視覺反推 — 分析上傳圖片，輸出外觀描述 Prompt"""
     if len(images) > 3:

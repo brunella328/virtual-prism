@@ -1,0 +1,64 @@
+"""
+Rate limiter 的計數儲存：Redis（有設 REDIS_URL 時）或單一 process 的記憶體。
+
+兩種用法：
+  - app/main.py 的 middleware：依客戶端 IP 計數（註冊、登入，還沒登入所以只能看 IP）
+  - app/api/deps.py 的 rate_limit_per_user：登入之後依使用者 uuid 計數
+"""
+import logging
+import os
+import time
+import uuid as _uuid
+from collections import defaultdict
+
+logger = logging.getLogger(__name__)
+
+# Try to connect to Redis; fall back to in-memory if REDIS_URL is absent or unreachable.
+_redis = None
+_redis_url = os.getenv("REDIS_URL", "")
+if _redis_url:
+    try:
+        import redis as _redis_module
+        _redis = _redis_module.from_url(_redis_url, decode_responses=True, socket_connect_timeout=2)
+        _redis.ping()
+        logger.info("Rate limiter: connected to Redis at %s", _redis_url.split("@")[-1])
+    except Exception as exc:
+        logger.warning("Rate limiter: Redis unavailable (%s) — falling back to in-memory", exc)
+        _redis = None
+else:
+    logger.info("Rate limiter: REDIS_URL not set — using in-memory store")
+
+# In-memory fallback store (single-process only)
+_rate_store: dict = defaultdict(list)
+
+
+def is_rate_limited(key: str, max_req: int, window: int) -> bool:
+    """
+    Sliding-window rate check.
+    Returns True if the request should be rejected (limit exceeded).
+    Uses Redis sorted-set when available, in-memory list otherwise.
+    """
+    if _redis is not None:
+        now = time.time()
+        pipe = _redis.pipeline()
+        pipe.zremrangebyscore(key, "-inf", now - window)   # evict stale entries
+        pipe.zcard(key)                                     # count remaining
+        _, count = pipe.execute()
+        if count >= max_req:
+            return True
+        # Allow — record this request
+        _redis.zadd(key, {str(_uuid.uuid4()): now})
+        _redis.expire(key, window + 1)
+        return False
+    else:
+        now = time.monotonic()
+        _rate_store[key] = [t for t in _rate_store[key] if now - t < window]
+        if len(_rate_store[key]) >= max_req:
+            return True
+        _rate_store[key].append(now)
+        return False
+
+
+
+def backend_name() -> str:
+    return "redis" if _redis is not None else "memory"
