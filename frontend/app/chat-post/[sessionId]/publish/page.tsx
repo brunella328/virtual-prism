@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { apiGet, apiHeaders, apiUpload, apiDelete } from "@/lib/api";
+import { toDatetimeLocalValue, datetimeLocalToIso } from "@/lib/datetime";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -38,8 +39,7 @@ export default function PublishPage() {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     tomorrow.setSeconds(0, 0);
-    const iso = tomorrow.toISOString().slice(0, 16);
-    setScheduledAt(iso);
+    setScheduledAt(toDatetimeLocalValue(tomorrow));
   }, []);
 
   const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -87,7 +87,7 @@ export default function PublishPage() {
         headers: apiHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           final_text: draft,
-          scheduled_at: new Date(scheduledAt).toISOString(),
+          scheduled_at: datetimeLocalToIso(scheduledAt),
         }),
       });
 
@@ -172,7 +172,7 @@ export default function PublishPage() {
             type="datetime-local"
             value={scheduledAt}
             onChange={(e) => setScheduledAt(e.target.value)}
-            min={new Date().toISOString().slice(0, 16)}
+            min={toDatetimeLocalValue(new Date())}
             className="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
           />
         </div>

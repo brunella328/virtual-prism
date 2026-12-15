@@ -70,3 +70,49 @@ class TestAnalyzeAppearanceRateLimit:
                 files=[("images", ("test.jpg", b"fake", "image/jpeg"))],
             )
         assert "retry-after" in resp.headers or "Retry-After" in resp.headers
+
+
+# --------------------------------------------------------------------------- #
+# 登入系統強化的 AC（my-first-business#146）：
+#   AC1 /register 同一 IP 每小時超過 5 次 → 429
+#   AC2 /login    同一 IP 15 分鐘內超過 10 次 → 429
+# 2026-12-15 盤點時發現 /register 被設成 10（#617），這裡把兩個數字釘住。
+#
+# 送空 body：限流 middleware 在路由之前就計數，所以 422 也算一次，
+# 而且不會真的建帳號或寄信。
+# --------------------------------------------------------------------------- #
+
+class TestAuthRateLimits:
+    def test_limits_match_the_acceptance_criteria(self):
+        from app.main import _RATE_LIMITS
+        assert _RATE_LIMITS["/api/auth/register"] == {"max": 5, "window": 3600, "key_by": "ip"}
+        assert _RATE_LIMITS["/api/auth/login"] == {"max": 10, "window": 900, "key_by": "ip"}
+
+    def test_register_allows_five_per_hour(self, client):
+        for i in range(5):
+            resp = client.post("/api/auth/register", json={})
+            assert resp.status_code != 429, f"第 {i + 1} 次註冊不該被限流"
+
+    def test_register_sixth_in_an_hour_is_429(self, client):
+        for _ in range(5):
+            client.post("/api/auth/register", json={})
+        resp = client.post("/api/auth/register", json={})
+        assert resp.status_code == 429
+        assert resp.json()["error"] == "rate_limit_exceeded"
+        assert resp.headers["Retry-After"] == "3600"
+
+    def test_register_limit_is_per_ip(self, client):
+        for _ in range(5):
+            client.post("/api/auth/register", json={}, headers={"X-Forwarded-For": "203.0.113.7"})
+        blocked = client.post("/api/auth/register", json={}, headers={"X-Forwarded-For": "203.0.113.7"})
+        other = client.post("/api/auth/register", json={}, headers={"X-Forwarded-For": "203.0.113.8"})
+        assert blocked.status_code == 429
+        assert other.status_code != 429
+
+    def test_login_allows_ten_then_429(self, client):
+        for i in range(10):
+            resp = client.post("/api/auth/login", json={})
+            assert resp.status_code != 429, f"第 {i + 1} 次登入不該被限流"
+        resp = client.post("/api/auth/login", json={})
+        assert resp.status_code == 429
+        assert resp.headers["Retry-After"] == "900"

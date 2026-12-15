@@ -595,6 +595,35 @@ class TestPublishDraft:
         assert post["date"] == "2026-12-20"
         assert post["session_id"] == session.id
 
+    def test_calendar_day_follows_the_clients_timezone(self, as_logged_in_user, tmp_sessions, tmp_schedules):
+        """#617：台灣早上的排程不可因為換算成 UTC 而落在前一天。"""
+        from app.services.schedule_storage import load_schedule
+        session = _store(status="done", draft_text="草稿")
+
+        res = client.post(
+            f"/api/chat-sessions/{session.id}/publish",
+            json={"final_text": "早安文", "scheduled_at": "2026-12-20T07:30:00+08:00"},
+        )
+
+        assert res.status_code == 200
+        assert load_schedule(session.persona_id)[0]["date"] == "2026-12-20"
+
+    @pytest.mark.parametrize("value", ["", "明天早上", "2026-13-40T99:00:00"])
+    def test_invalid_scheduled_at_is_422_and_nothing_is_written(
+        self, value, as_logged_in_user, tmp_sessions, tmp_schedules
+    ):
+        """#617：之前任何字串都會被寫進排程，date 變成字串的前 10 個字。"""
+        from app.services.schedule_storage import load_schedule
+        session = _store(status="done", draft_text="草稿")
+
+        res = client.post(
+            f"/api/chat-sessions/{session.id}/publish",
+            json={"final_text": "x", "scheduled_at": value},
+        )
+
+        assert res.status_code == 422
+        assert load_schedule(session.persona_id) == []
+
     def test_new_post_has_no_vestigial_ig_fields(self, as_logged_in_user, tmp_sessions, tmp_schedules):
         """#611：IG 整合移除後，新貼文不該再帶那四個永遠為 None 的欄位。"""
         from app.services.schedule_storage import load_schedule, VESTIGIAL_FIELDS

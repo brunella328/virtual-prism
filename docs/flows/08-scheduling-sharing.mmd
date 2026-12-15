@@ -10,7 +10,7 @@ flowchart TD
 
     subgraph STATUS["貼文狀態"]
         S1["draft\n一般貼文生成後"]
-        S2["scheduled\n聊天發文排程後"]
+        S2["scheduled\n設定排程時間後"]
         S3["shared\n使用者分享後"]
     end
 
@@ -20,12 +20,13 @@ flowchart TD
     H4[GET /api/life-stream/schedule/:persona_id]:::api
     H5(["Dashboard — MonthCalendar\n依狀態上色、可依狀態篩選"]):::screen
     H6([Post Detail Panel — 分享]):::screen
+    H13(["Post Detail Panel — 排程\n設定／修改／取消排程時間"]):::screen
     H7{navigator.canShare?}
     H8["Web Share API\n圖片 + 文案交給裝置的分享選單"]:::ext
     H9["下載圖片\n使用者手動上傳到社群平台"]:::screen
     H10[PATCH /api/life-stream/schedule/:persona_id/:post_id/status]:::api
     H11(["/schedule 頁 — 列出已排程貼文\n目前沒有導覽入口"]):::screen
-    H12["PATCH /api/life-stream/schedule/:persona_id/:post_id/scheduled-at\n目前沒有前端入口"]:::api
+    H12["PATCH /api/life-stream/schedule/:persona_id/:post_id/scheduled-at\n給時間 → scheduled、date 移到當天\n給 null → 取消、退回 draft"]:::api
 
     H1 -->|"final_text + scheduled_at"| H2
     H2 -->|"status = scheduled"| H3
@@ -38,8 +39,11 @@ flowchart TD
     H8 -->|"分享成功 → status = shared"| H10
     H10 --> H3
     H4 --> H11
-    H11 -->|"取消排程 → status = draft"| H10
-    H12 -.-> H3
+    H5 --> H13
+    H13 -->|"帶當地時區的時間，或 null"| H12
+    H11 -->|"取消排程 → null"| H12
+    H12 --> H3
+    S1 -.->|設定排程| S2
     S1 -.-> S3
     S2 -.-> S3
     S2 -.->|取消排程| S1

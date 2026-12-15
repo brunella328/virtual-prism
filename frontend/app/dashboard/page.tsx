@@ -7,6 +7,7 @@ import { storage } from '@/lib/storage'
 import { apiHeaders } from '@/lib/api'
 import MonthCalendar, { type DayContent } from '@/components/life-stream/MonthCalendar'
 import AddPostModal from '@/components/life-stream/AddPostModal'
+import PostSchedulePanel from '@/components/life-stream/PostSchedulePanel'
 import Navbar from '@/components/Navbar'
 import ToastContainer from '@/components/Toast'
 import { useToast } from '@/hooks/useToast'
@@ -15,11 +16,12 @@ const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
 const STATUS_BADGE: Record<string, string> = {
   draft: 'bg-gray-100 text-gray-600',
+  scheduled: 'bg-purple-100 text-purple-700',
   shared: 'bg-blue-100 text-blue-700',
   regenerating: 'bg-yellow-100 text-yellow-700',
 }
 const STATUS_LABEL: Record<string, string> = {
-  draft: '草稿', shared: '已分享', regenerating: '重繪中',
+  draft: '草稿', scheduled: '已排程', shared: '已分享', regenerating: '重繪中',
 }
 
 function DashboardInner() {
@@ -290,6 +292,32 @@ function DashboardInner() {
       addToast('已儲存 ✓', 'success')
     } catch (e) {
       addToast(`儲存失敗：${e instanceof Error ? e.message : String(e)}`, 'error')
+    }
+  }
+
+  // 設定（給時間）或取消（給 null）排程。排程只是月曆標記，不會自動發布。
+  const handleSetSchedule = async (post_id: string, scheduledAt: string | null) => {
+    if (!userId) return
+    try {
+      const res = await fetch(`${API}/api/life-stream/schedule/${userId}/${post_id}/scheduled-at`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ scheduled_at: scheduledAt }),
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = await res.json()
+      setSchedule(prev => {
+        const updated = prev.map(s => s.post_id === post_id
+          ? { ...s, status: data.status, date: data.date, scheduled_at: data.scheduled_at ?? undefined, scheduledAt: undefined }
+          : s)
+        storage.setSchedule(updated)
+        return updated
+      })
+      if (scheduledAt) setCalendarFocusDate(data.date)
+      addToast(scheduledAt ? '已排程 ✓' : '已取消排程', 'success')
+    } catch (e) {
+      addToast(`${scheduledAt ? '排程' : '取消排程'}失敗：${e instanceof Error ? e.message : String(e)}`, 'error')
     }
   }
 
@@ -568,6 +596,18 @@ function DashboardInner() {
                     <button onClick={() => setPendingRegen(null)} className="flex-1 border py-2.5 rounded-xl text-sm hover:bg-gray-50">捨棄</button>
                   </div>
                 </div>
+              )}
+
+              {/* Schedule */}
+              {selectedItem.status !== 'regenerating' && (
+                <PostSchedulePanel
+                  key={`${selectedItem.post_id}:${selectedItem.scheduled_at || selectedItem.scheduledAt || ''}`}
+                  scheduledAt={selectedItem.scheduled_at || selectedItem.scheduledAt}
+                  isScheduled={selectedItem.status === 'scheduled'}
+                  postDate={selectedItem.date}
+                  onSchedule={iso => handleSetSchedule(selectedItem.post_id, iso)}
+                  onCancel={() => handleSetSchedule(selectedItem.post_id, null)}
+                />
               )}
 
               {/* Share */}

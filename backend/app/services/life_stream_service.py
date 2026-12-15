@@ -103,12 +103,16 @@ def _build_single_post_prompt(content_type: Optional[str] = None) -> str:
 
 {SCENE_PROMPT_QUALITY_GUIDE}"""
 
+# 批次規劃的天數。system prompt 與 user message 都從這裡取，不可各寫各的。
+# 3 對應每帳號的生成額度（POST_QUOTA）。
+SCHEDULE_DAYS = 3
+
 SCHEDULE_PROMPT = f"""你是一個 AI 網紅內容規劃師。
-根據以下人設 JSON，為這個 AI 網紅規劃未來 3 天的 Instagram 圖文內容。
+根據以下人設 JSON，為這個 AI 網紅規劃未來 {SCHEDULE_DAYS} 天的 Instagram 圖文內容。
 
 **重要：必須用繁體中文，且只輸出 JSON 陣列，不要任何前綴說明或註解！**
 
-輸出格式（嚴格的 JSON 陣列，共 3 天）：
+輸出格式（嚴格的 JSON 陣列，共 {SCHEDULE_DAYS} 天）：
 [
   {{
     "day": 1,
@@ -119,7 +123,7 @@ SCHEDULE_PROMPT = f"""你是一個 AI 網紅內容規劃師。
   }}
 ]
 
-確保 3 天場景多樣化（室內/室外、日間/夜間交替），符合人設生活風格。
+確保 {SCHEDULE_DAYS} 天場景多樣化（室內/室外、日間/夜間交替），符合人設生活風格。
 {SCENE_PROMPT_QUALITY_GUIDE}"""
 
 # ---------------------------------------------------------------------------
@@ -186,7 +190,7 @@ async def _generate_and_upload_image(
 # ---------------------------------------------------------------------------
 
 async def generate_weekly_schedule(persona_id: str, appearance_prompt: str = "") -> dict:
-    """根據人設生成 3 天圖文排程（含生圖）"""
+    """根據人設生成 SCHEDULE_DAYS 天圖文排程（含生圖）"""
     persona_data = load_persona(persona_id)
     if not persona_data:
         raise ValueError(f"Persona {persona_id} 不存在。請先完成 Onboarding 創建人設。")
@@ -200,13 +204,13 @@ async def generate_weekly_schedule(persona_id: str, appearance_prompt: str = "")
     )
     start_date = datetime.now()
 
-    # Step 1: LLM 規劃 3 天內容
+    # Step 1: LLM 規劃 SCHEDULE_DAYS 天內容
     message = await client.messages.create(
         model="claude-3-haiku-20240307",
         max_tokens=2048,
         messages=[{
             "role": "user",
-            "content": f"請為以下人設規劃 7 天 Instagram 內容：\n{json.dumps(persona, ensure_ascii=False)}"
+            "content": f"請為以下人設規劃 {SCHEDULE_DAYS} 天 Instagram 內容：\n{json.dumps(persona, ensure_ascii=False)}"
         }],
         system=SCHEDULE_PROMPT,
     )

@@ -353,7 +353,7 @@ async def publish_draft(
     current_user: dict = Depends(get_current_user),
 ):
     import uuid
-    from app.services.schedule_storage import load_schedule, save_schedule
+    from app.services.schedule_storage import load_schedule, save_schedule, scheduled_local_date
 
     try:
         session = load_session(session_id)
@@ -361,12 +361,17 @@ async def publish_draft(
         raise HTTPException(status_code=404, detail="Session not found")
     _check_session_owner(session, current_user)
 
+    try:
+        post_date = scheduled_local_date(body.scheduled_at)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="scheduled_at 必須是 ISO 8601 時間")
+
     post_id = str(uuid.uuid4())
 
     new_post = {
         "post_id": post_id,
         "day": None,
-        "date": body.scheduled_at[:10],
+        "date": post_date,
         "scene": "chat_post",
         "caption": body.final_text,
         "image_url": session.image_url,

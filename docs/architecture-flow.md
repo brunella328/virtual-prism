@@ -198,12 +198,15 @@ flowchart TD
         H5["下載圖片\n使用者手動上傳"]:::screen
         H6[PATCH /api/life-stream/schedule/:persona_id/:post_id/status]:::api
         H7(["/schedule 頁 — 取消排程"]):::screen
+        H8(["Post Detail Panel — 排程"]):::screen
+        H9[PATCH /api/life-stream/schedule/:persona_id/:post_id/scheduled-at]:::api
 
         H2 --> H3
         H3 -->|支援| H4
         H3 -->|不支援| H5
         H4 -->|"status: shared"| H6
-        H7 -->|"status: draft"| H6
+        H8 -->|"設定／修改／取消"| H9
+        H7 -->|"scheduled_at: null"| H9
     end
 
     %% ─────────────────────────────────────────────
@@ -248,6 +251,7 @@ flowchart TD
     E10 --> H1
     H1 --> C2
     H6 --> E10
+    H9 --> E10
 ```
 
 ---

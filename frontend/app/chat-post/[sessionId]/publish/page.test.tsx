@@ -222,3 +222,41 @@ describe('排程說明文案不得承諾做不到的事（#605）', () => {
     expect(text).toMatch(/分享/)
   })
 })
+
+
+/**
+ * Sub-task: brunella328/my-first-business#617
+ *
+ * 排程時間原本用 toISOString() 產生與送出，那是 UTC：
+ *   - 輸入框預設值在台灣會早 8 小時
+ *   - 後端用時間字串的日期決定月曆位置，早上 8 點前的排程會落在前一天
+ */
+describe('排程時間用使用者當地時間（#617）', () => {
+  const timeInput = () => document.querySelector('input[type="datetime-local"]') as HTMLInputElement
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('預設值是明天的當地此刻，不是 UTC', async () => {
+    await renderPage()
+    const expected = new Date()
+    expected.setDate(expected.getDate() + 1)
+    const shown = new Date(timeInput().value)
+
+    // 只比時刻差：台灣時區下 UTC 寫法會差 8 小時；逐欄比會在整點交界時誤報
+    expect(Math.abs(shown.getTime() - expected.getTime())).toBeLessThan(2 * 60 * 1000)
+  })
+
+  it('送出的時間帶當地時區，日期就是使用者選的那天', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
+    vi.stubGlobal('fetch', fetchMock)
+    await renderPage()
+
+    fireEvent.change(timeInput(), { target: { value: '2027-01-05T00:15' } })
+    fireEvent.click(screen.getByRole('button', { name: /確認排程/ }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body.scheduled_at).toMatch(/^2027-01-05T00:15:00[+-]\d{2}:\d{2}$/)
+    expect(new Date(body.scheduled_at).getTime()).toBe(new Date('2027-01-05T00:15').getTime())
+  })
+})

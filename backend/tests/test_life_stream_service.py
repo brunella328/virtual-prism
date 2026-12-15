@@ -120,3 +120,44 @@ async def test_generate_schedule_uses_appearance_prompt_fallback():
         captured_prompts.clear()
         await generate_weekly_schedule(persona_id="test123")
         assert all("young woman" in p for p in captured_prompts)
+
+
+# --------------------------------------------------------------------------- #
+# Test: 批次規劃的天數只有一個來源（my-first-business#617）
+# 之前 system prompt 寫 3 天、user message 寫 7 天，模型收到互相矛盾的指示。
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.asyncio
+async def test_schedule_prompt_and_user_message_agree_on_day_count():
+    import re
+    from app.services import life_stream_service
+    from app.services.life_stream_service import SCHEDULE_DAYS, generate_weekly_schedule
+
+    fake_schedule = [
+        {"day": d, "scene": "場景", "caption": "文案", "scene_prompt": "scene", "hashtags": []}
+        for d in range(1, SCHEDULE_DAYS + 1)
+    ]
+    mock_message = MagicMock()
+    mock_message.content = [MagicMock(text=json.dumps(fake_schedule))]
+    mock_create = AsyncMock(return_value=mock_message)
+
+    with (
+        patch("app.services.life_stream_service.load_persona", return_value=_make_persona_card("user_days")),
+        patch("app.services.life_stream_service.client.messages.create", new=mock_create),
+        patch("app.services.comfyui_service.generate_image", new=AsyncMock(return_value="https://replicate.delivery/test.jpg")),
+        patch("app.services.comfyui_service.build_realism_prompt", return_value="full prompt"),
+        patch("app.services.life_stream_service.upload_from_url", new=AsyncMock(return_value="https://cloudinary.com/test.jpg")),
+        patch("app.services.life_stream_service.save_schedule"),
+        patch("asyncio.sleep", new=AsyncMock()),
+    ):
+        await generate_weekly_schedule(persona_id="user_days")
+
+    kwargs = mock_create.call_args.kwargs
+    system_prompt = kwargs["system"]
+    # user message 的後半是人設 JSON，只看指令那一行
+    instruction = kwargs["messages"][0]["content"].split("\n", 1)[0]
+
+    day_counts = lambda text: set(re.findall(r"(\d+)\s*天", text))
+    assert day_counts(instruction) == {str(SCHEDULE_DAYS)}
+    assert day_counts(system_prompt) == {str(SCHEDULE_DAYS)}
+    assert system_prompt is life_stream_service.SCHEDULE_PROMPT

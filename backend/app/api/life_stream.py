@@ -181,7 +181,7 @@ class UpdatePostImageRequest(BaseModel):
 
 
 class UpdatePostScheduledAtRequest(BaseModel):
-    scheduled_at: str  # ISO 8601
+    scheduled_at: Optional[str]  # ISO 8601；null = 取消排程。欄位必填，不可省略
 
 
 @router.patch("/schedule/{persona_id}/{post_id}/status")
@@ -222,12 +222,25 @@ async def update_post_scheduled_at(
     req: UpdatePostScheduledAtRequest,
     _owner: dict = Depends(require_persona_owner),
 ):
-    """手動覆寫排程時間（一般由 schedule_post 自動處理）"""
-    from app.services.schedule_storage import update_post_scheduled_at
-    ok = update_post_scheduled_at(persona_id, post_id, req.scheduled_at)
-    if not ok:
+    """設定或取消排程時間。
+
+    給時間 → status 變 scheduled、date 移到排程當天；給 null → 取消排程、退回 draft。
+    排程只是月曆標記，時間到不會自動發布。
+    """
+    from app.services.schedule_storage import set_post_schedule
+    try:
+        post = set_post_schedule(persona_id, post_id, req.scheduled_at)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="scheduled_at 必須是 ISO 8601 時間")
+    if post is None:
         raise HTTPException(status_code=404, detail=f"Post post_id={post_id} not found for persona {persona_id}")
-    return {"ok": True, "post_id": post_id, "scheduled_at": req.scheduled_at}
+    return {
+        "ok": True,
+        "post_id": post_id,
+        "scheduled_at": post.get("scheduled_at"),
+        "status": post.get("status"),
+        "date": post.get("date"),
+    }
 
 
 @router.patch("/schedule/{persona_id}/{post_id}/image")

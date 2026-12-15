@@ -54,7 +54,7 @@ flowchart LR
 | status | 何時出現 | 月曆顏色 |
 |--------|---------|---------|
 | `draft` | 一般貼文生成後；取消排程後 | 灰 |
-| `scheduled` | 聊天發文選定時間排程後 | 紫 |
+| `scheduled` | 設定排程時間後（聊天發文的 publish 頁，或 Dashboard 貼文面板） | 紫 |
 | `shared` | 使用者在 Dashboard 分享成功後 | 藍 |
 | `regenerating` | 只存在於前端，重繪進行中的暫時狀態 | 黃 |
 
@@ -69,7 +69,7 @@ flowchart LR
 
 ## 關鍵設計決策
 
-**不自動發布** — 系統不串接任何社群平台。`scheduled_at` 是日曆上的計畫時間，到點不會觸發任何動作。貼文由使用者在 Dashboard 透過 Web Share API 分享；瀏覽器不支援時改為下載圖片。Instagram 發布與留言自動回覆已於 2026-03-15 移除（commit `f7789a0`）。
+**不自動發布** — 系統不串接任何社群平台。`scheduled_at` 是日曆上的計畫時間，到點不會觸發任何動作，介面上也明講這一點。排程時間以使用者當地時區送出（例如 `+08:00`），貼文落在月曆的哪一天以該時區的日期為準。設定與取消排程都走 `PATCH /api/life-stream/schedule/:persona_id/:post_id/scheduled-at`（給 `null` 即取消）。貼文由使用者在 Dashboard 透過 Web Share API 分享；瀏覽器不支援時改為下載圖片。Instagram 發布與留言自動回覆已於 2026-03-15 移除（commit `f7789a0`）。
 
 **雙模式生圖** — Persona 有 `reference_face_url`（Onboarding 上傳）時用 `flux-kontext-max` 維持臉部一致；沒有時用 `flux-dev-realism`。
 
@@ -100,7 +100,8 @@ flowchart LR
 
 寫文件時對照程式發現、尚未處理的事項：
 
-- `POST /api/life-stream/generate-schedule/:persona_id`（3 天批次）、`PATCH /api/life-stream/schedule/:persona_id/:post_id/scheduled-at`、`POST /api/image/generate`、`POST /api/image/retest` 沒有前端呼叫端。
+- `POST /api/life-stream/generate-schedule/:persona_id`（3 天批次）、`POST /api/image/generate`、`POST /api/image/retest` 沒有前端呼叫端。
+- 排程時間到了不會有任何提醒（沒有 email 或推播），使用者得自己記得回來分享。
 - `/schedule` 頁沒有任何導覽入口。
 - 沒有 Admin 後台畫面，三個 admin 端點都靠人工發 HTTP 請求。
 - 一鍵重繪（`POST /api/life-stream/regenerate/:content_id`）不計入額度，登入的使用者可以不限次數重繪。

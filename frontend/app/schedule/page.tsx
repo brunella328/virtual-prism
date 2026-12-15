@@ -38,8 +38,10 @@ export default function SchedulePage() {
         const all: ScheduledPost[] = data.posts || []
         const scheduled = all
           .filter(p => p.status === 'scheduled' && (p.scheduled_at || p.scheduledAt))
+          // 以實際時刻排序：不同時區寫法的字串不能直接比
           .sort((a, b) =>
-            (a.scheduled_at || a.scheduledAt || '').localeCompare(b.scheduled_at || b.scheduledAt || '')
+            new Date(a.scheduled_at || a.scheduledAt || '').getTime() -
+            new Date(b.scheduled_at || b.scheduledAt || '').getTime()
           )
         setPosts(scheduled)
       })
@@ -49,12 +51,14 @@ export default function SchedulePage() {
 
   const handleCancel = async (post: ScheduledPost) => {
     try {
-      await fetch(`${API}/api/life-stream/schedule/${userId}/${post.post_id}/status`, {
+      // scheduled_at: null = 取消排程（退回草稿並清掉時間）
+      const res = await fetch(`${API}/api/life-stream/schedule/${userId}/${post.post_id}/scheduled-at`, {
         method: 'PATCH',
         credentials: 'include',
         headers: apiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ status: 'draft' }),
+        body: JSON.stringify({ scheduled_at: null }),
       })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
       setPosts(prev => prev.filter(p => p.post_id !== post.post_id))
       addToast('已取消排程', 'success')
     } catch (e) {
@@ -71,8 +75,10 @@ export default function SchedulePage() {
       <Navbar />
       <main className="min-h-screen p-6 max-w-2xl mx-auto">
         <div className="mb-6">
-          <h1 className="text-2xl font-bold">即將發布</h1>
-          <p className="text-gray-500 text-sm mt-1">點擊貼文可前往編輯內容</p>
+          <h1 className="text-2xl font-bold">已排程的貼文</h1>
+          <p className="text-gray-500 text-sm mt-1">
+            排程是提醒與月曆標記，系統不會自動發布。時間到了請點貼文前往內容頁分享。
+          </p>
         </div>
 
         {loading ? (

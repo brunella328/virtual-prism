@@ -175,9 +175,44 @@ def update_post_content(persona_id: str, post_id: str, caption: str, scene_promp
     return update_post_fields(persona_id, post_id, caption=caption, scene_prompt=scene_prompt)
 
 
-def update_post_scheduled_at(persona_id: str, post_id: str, scheduled_at: str) -> bool:
-    """儲存 Instagram 排程時間（ISO 8601）"""
-    return update_post_fields(persona_id, post_id, scheduled_at=scheduled_at)
+def scheduled_local_date(scheduled_at: str) -> str:
+    """排程時間落在月曆的哪一天（"YYYY-MM-DD"）。格式不合法時丟 ValueError。
+
+    取的是字串自己帶的時區的日期：前端送 "+08:00" 就是台灣當天，
+    不會因為換算成 UTC 而跑到前一天。
+    """
+    if not isinstance(scheduled_at, str) or not scheduled_at.strip():
+        raise ValueError("scheduled_at is empty")
+    # Python 3.9 的 fromisoformat 不認得結尾的 "Z"
+    parsed = datetime.fromisoformat(scheduled_at.strip().replace("Z", "+00:00"))
+    return parsed.date().isoformat()
+
+
+def set_post_schedule(persona_id: str, post_id: str, scheduled_at: Optional[str]) -> Optional[dict]:
+    """設定或取消一篇貼文的排程，回傳更新後的貼文；找不到回 None。
+
+    排程只是月曆上的標記，系統不會在時間到時自動發布。
+
+    - 給時間：status → scheduled，date 移到排程當天（格式不合法丟 ValueError）
+    - 給 None：移除 scheduled_at；原本是 scheduled 的退回 draft，date 不動
+    """
+    new_date = scheduled_local_date(scheduled_at) if scheduled_at is not None else None
+
+    posts = load_schedule(persona_id)
+    for post in posts:
+        if post.get("post_id") != post_id:
+            continue
+        if scheduled_at is None:
+            post.pop("scheduled_at", None)
+            if post.get("status") == "scheduled":
+                post["status"] = "draft"
+        else:
+            post["scheduled_at"] = scheduled_at
+            post["status"] = "scheduled"
+            post["date"] = new_date
+        save_schedule(persona_id, posts)
+        return post
+    return None
 
 
 def update_post_image(persona_id: str, post_id: str, image_url: str, image_prompt: str) -> bool:

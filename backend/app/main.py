@@ -64,7 +64,9 @@ _PUBLIC_PATHS = {
 _RATE_LIMITS = {
     "/api/genesis/analyze-appearance":     {"max": 5,  "window": 60,   "key_by": "persona"},
     "/api/life-stream/generate-schedule/": {"max": 2,  "window": 60,   "key_by": "persona"},
-    "/api/auth/register":                  {"max": 10, "window": 3600, "key_by": "ip"},
+    # 登入系統強化的 AC：註冊每 IP 每小時 5 次、登入每 IP 15 分鐘 10 次。
+    # 改這兩個數字前先改 AC；tests/test_rate_limiting.py 把它們釘住。
+    "/api/auth/register":                  {"max": 5,  "window": 3600, "key_by": "ip"},
     "/api/auth/login":                     {"max": 10, "window": 900,  "key_by": "ip"},
 }
 
