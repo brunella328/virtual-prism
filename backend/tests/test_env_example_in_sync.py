@@ -33,6 +33,7 @@ ENV_READ_PATTERN = re.compile(
 # 由執行環境／平台提供，不該要求寫進 .env.example
 PLATFORM_PROVIDED = {
     "PORT",       # PaaS 注入
+    "RAILWAY_PROJECT_ID",  # Railway 注入，用來判斷是否在 Railway 上（app/main.py 的 _client_ip_header）
     "PATH",
     "HOME",
     "PYTHONPATH",

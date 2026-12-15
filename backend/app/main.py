@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 import logging
 import os
 import time
@@ -116,17 +117,58 @@ def _is_rate_limited(key: str, max_req: int, window: int) -> bool:
         return False
 
 
+# ---------------------------------------------------------------------------
+# Client IP — 限流用哪個位址當「同一個人」
+# ---------------------------------------------------------------------------
+# 請求裡的 header 是客戶端自己可以填的，不能拿來當身分。唯一的例外是
+# 「我們前面那台代理一定會設定」的那一個 header，所以必須明確指定：
+#
+#   CLIENT_IP_HEADER=X-Real-IP   信任這個 header（由受信任的代理設定）
+#   CLIENT_IP_HEADER=            不信任任何 header，只看連線來源位址
+#   沒設定                        在 Railway 上用 X-Real-IP（Railway 邊緣代理會帶），
+#                                 其他環境只看連線來源位址
+#
+# X-Forwarded-For 一律不讀：它是一串客戶端可以任意開頭的清單。
+_RAILWAY_CLIENT_IP_HEADER = "X-Real-IP"
+_warned_missing_client_ip_header = False
+
+
+def _client_ip_header() -> str:
+    explicit = os.getenv("CLIENT_IP_HEADER")
+    if explicit is not None:
+        return explicit.strip()
+    if os.getenv("RAILWAY_PROJECT_ID"):
+        return _RAILWAY_CLIENT_IP_HEADER
+    return ""
+
+
+def _client_ip(request: Request) -> str:
+    """限流用的客戶端位址。受信任的 header 缺漏或不是合法 IP 時退回連線來源位址。"""
+    global _warned_missing_client_ip_header
+    peer = request.client.host if request.client else "unknown"
+    header = _client_ip_header()
+    if not header:
+        return peer
+    value = request.headers.get(header, "").strip()
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        if not _warned_missing_client_ip_header:
+            _warned_missing_client_ip_header = True
+            logger.warning(
+                "Rate limiter: %s 缺漏或不是合法 IP，退回連線來源位址 %s。"
+                "若服務在代理後面，所有使用者會共用同一個限流額度——請確認 CLIENT_IP_HEADER。",
+                header, peer,
+            )
+        return peer
+
+
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next):
     path = request.url.path
     for prefix, limits in _RATE_LIMITS.items():
         if path.startswith(prefix):
-            client_ip = (
-                request.headers
-                .get("X-Forwarded-For", request.client.host if request.client else "unknown")
-                .split(",")[0]
-                .strip()
-            )
+            client_ip = _client_ip(request)
             segment = path.split("/")[-1]
             key = f"rl:{prefix}:{client_ip if limits['key_by'] == 'ip' else (segment or client_ip)}"
             if _is_rate_limited(key, limits["max"], limits["window"]):
