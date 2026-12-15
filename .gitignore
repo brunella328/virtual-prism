@@ -26,5 +26,7 @@ node_modules/
 
 # Runtime data (sensitive)
 backend/data/
+# data/ 的 tar.gz 備份——內容就是 data/，一樣不能進版控
+backend/backups/
 backend/data/scheduler.db
 backend/data/scheduler.db-journal
