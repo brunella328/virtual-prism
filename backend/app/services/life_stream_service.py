@@ -254,8 +254,10 @@ async def generate_weekly_schedule(persona_id: str, appearance_prompt: str = "")
         logger.info(f"🎨 Generating image for day {i+1}/{len(schedule)}...")
         days.append(await generate_day(item, i))
 
-    save_schedule(persona_id, days)
-    logger.info(f"Schedule saved for persona_id={persona_id} ({len(days)} days)")
+    # 接在原本的排程後面，不覆蓋。生圖要 30 秒以上，所以存檔前才讀最新的排程，
+    # 生成期間別處新增的貼文（例如聊天發文）也不會被蓋掉。
+    save_schedule(persona_id, load_schedule(persona_id) + days)
+    logger.info(f"Schedule appended for persona_id={persona_id} (+{len(days)} posts)")
     return {"persona_id": persona_id, "generated_at": datetime.now().isoformat(), "schedule": days}
 
 
