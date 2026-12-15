@@ -48,7 +48,7 @@
 | 圖片 CDN | Cloudinary |
 | Email | Resend |
 | Rate limit | Redis（未設定時退回 in-memory） |
-| 備份 | 本機 tar.gz，可選擇上傳 S3 相容儲存 |
+| 備份 | tar.gz 存在 Volume 上的 `data/backups/`，可選擇上傳 S3 相容儲存 |
 | 測試 | 後端 pytest、前端 vitest |
 | CI | GitHub Actions（`.github/workflows/ci.yml`） |
 

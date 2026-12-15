@@ -86,7 +86,13 @@ flowchart LR
 
 **聊天 session 不保留** — 聊天發文的問答只是產生長文的過程。`POST /api/chat-sessions/:session_id/publish` 寫完貼文就刪除 session；使用者中途離開的 session 由背景排程每 6 小時清一次，存活上限 24 小時（`CHAT_SESSION_TTL_HOURS`、`CHAT_SESSION_CLEANUP_INTERVAL_HOURS`）。
 
-**備份** — 背景 asyncio 工作預設每 6 小時把 `data/` 打包成 tar.gz，本機預設保留 7 份；有設 `BACKUP_S3_BUCKET` 時同時上傳到 S3 相容儲存。也可用 `POST /api/admin/backup` 手動觸發。
+**備份** — 背景工作預設每 6 小時把 `data/` 打包成 tar.gz，存在 `data/backups/`，本機保留最新 7 份；有設 `BACKUP_S3_BUCKET` 時同時上傳到 S3 相容儲存。也可用 `POST /api/admin/backup` 手動觸發。
+- 正式環境的 Railway Volume 掛在 `/app/data`，所以備份放在 `data/backups/` 才不會隨部署消失（#632）。打包時排除 `data/backups/` 本身、暫存檔與鎖檔。
+- 備份先寫成 `.backup_*.tmp` 再改名，寫到一半被停掉不會留下看似正常的壞備份。
+- 啟動時看最新備份的時間：超過間隔或還沒有備份，就在啟動後 1 分鐘補跑；否則等到下次該跑的時間。部署再頻繁也備份得到，也不會每次部署都多一份、把較舊的備份擠掉。
+- `/health` 的 `backup` 依磁碟上的備份回報（`last_backup_at`、`local_backups`），重啟後仍正確。
+- 還原：把備份解開，用裡面的 `data/` 覆蓋 Volume 上的 `/app/data`（保留 `data/backups/`），再重新部署。
+- ⚠️ 沒設 S3 時，備份與資料在同一顆 Volume，Volume 壞掉或被刪會一起消失。
 
 **API 存取控制** — 分四層，定義在 `backend/app/api/deps.py`，每條路由屬於哪一層由 `backend/tests/test_authorization.py` 的 `ROUTE_POLICY` 表逐條列管，新路由沒宣告會讓 CI 失敗。
 

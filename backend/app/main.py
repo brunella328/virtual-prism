@@ -213,7 +213,7 @@ async def health():
 @app.post("/api/admin/backup", dependencies=[Depends(require_admin)])
 async def trigger_backup():
     """Manual on-demand backup (requires X-Admin-Key header)."""
-    result = backup_service.run_backup()
+    result = await asyncio.to_thread(backup_service.run_backup)
     if result == "ok":
         return {"status": "ok", **backup_service.get_status()}
     return JSONResponse({"status": "error", "detail": result}, status_code=500)
