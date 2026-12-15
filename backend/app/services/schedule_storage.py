@@ -57,11 +57,84 @@ IG 整合與 APScheduler 已於 f7789a0 移除，以下欄位曾被寫入為 Non
 """
 import json
 import uuid
+import fcntl
+import logging
+import os
+import tempfile
+import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import Iterator, List, Optional
 
 STORAGE_DIR = Path(__file__).parent.parent.parent / "data" / "schedules"
+logger = logging.getLogger(__name__)
+
+
+class ScheduleCorruptError(RuntimeError):
+    """排程檔存在但讀不懂。絕不可當成空排程，否則下一次寫入會把所有貼文蓋掉。"""
+
+
+# ---------------------------------------------------------------------------
+# 檔案鎖（my-first-business#628）
+# ---------------------------------------------------------------------------
+# 每份排程一個鎖檔 .{persona_id}.lock，用 fcntl.flock 互斥：跨執行緒、跨程序都有效。
+# flock 對同一程序內不同的 fd 也會互斥，所以巢狀呼叫（例如 editing_schedule
+# 裡面又呼叫 load_schedule）必須可重入，否則會自己鎖死——用 thread-local 記錄。
+_held = threading.local()
+
+
+@contextmanager
+def _locked(persona_id: str) -> Iterator[None]:
+    depth = getattr(_held, "depth", None)
+    if depth is None:
+        depth = _held.depth = {}
+    if depth.get(persona_id):
+        depth[persona_id] += 1
+        try:
+            yield
+        finally:
+            depth[persona_id] -= 1
+        return
+
+    _ensure_dir()
+    with open(STORAGE_DIR / f".{persona_id}.lock", "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        depth[persona_id] = 1
+        try:
+            yield
+        finally:
+            depth[persona_id] = 0
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    """先寫同目錄的暫存檔、fsync，再 os.replace。
+
+    程序在任何時間點被停掉，path 不是舊的完整內容就是新的完整內容，
+    不會只剩半個檔案；失敗時不留暫存檔。
+    """
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        raise
+    try:
+        dir_fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    except OSError:
+        pass  # 有些檔案系統不支援對目錄 fsync；replace 本身已是原子的
 
 
 def _ensure_dir():
@@ -107,7 +180,8 @@ def _strip_vestigial_fields(posts: List[dict]) -> tuple[List[dict], bool]:
 
 
 def save_schedule(persona_id: str, posts: List[dict]) -> None:
-    """儲存排程（覆寫）。寫入前確保每篇有 post_id（不 mutate 原始 list）。"""
+    """整份覆寫排程（原子寫入）。要改既有排程請用 editing_schedule / append_posts，
+    不要自己 load 再 save。寫入前確保每篇有 post_id（不 mutate 原始 list）。"""
     _ensure_dir()
     posts_to_save = []
     for post in posts:
@@ -120,26 +194,53 @@ def save_schedule(persona_id: str, posts: List[dict]) -> None:
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "posts": posts_to_save,
     }
-    (STORAGE_DIR / f"{persona_id}.json").write_text(
-        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    with _locked(persona_id):
+        _atomic_write(STORAGE_DIR / f"{persona_id}.json", text)
 
 
 def load_schedule(persona_id: str) -> List[dict]:
-    """讀取排程。舊資料自動補丁 post_id、剝除 IG 時代殘留欄位並回寫。不存在時回傳空陣列。"""
+    """讀取排程。舊資料自動補丁 post_id、剝除 IG 時代殘留欄位並回寫。
+    不存在時回傳空陣列；存在但讀不懂時丟 ScheduleCorruptError。"""
     path = STORAGE_DIR / f"{persona_id}.json"
-    if not path.exists():
-        return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        posts = data.get("posts", [])
+    with _locked(persona_id):
+        if not path.exists():
+            return []
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            posts = data.get("posts", [])
+            if not isinstance(posts, list):
+                raise ValueError("posts is not a list")
+        except (ValueError, AttributeError, UnicodeDecodeError) as exc:
+            # 之前這裡回傳 []，下一次寫入就把空排程寫回去，所有貼文永久消失。
+            logger.error("Schedule file for persona %s is unreadable (%s); leaving it untouched", persona_id, exc)
+            raise ScheduleCorruptError(f"schedule for {persona_id} is unreadable") from exc
         posts, ids_added = _assign_missing_post_ids(posts)
         posts, vestigial_stripped = _strip_vestigial_fields(posts)
         if ids_added or vestigial_stripped:
             save_schedule(persona_id, posts)
         return posts
-    except Exception:
-        return []
+
+
+@contextmanager
+def editing_schedule(persona_id: str) -> Iterator[List[dict]]:
+    """在鎖內讀出排程讓呼叫端就地修改，離開時寫回；區塊內丟例外就不寫。
+
+        with editing_schedule(pid) as posts:
+            posts.append(new_post)
+
+    區塊內不可 await：鎖是同步的，持有期間會擋住 event loop。
+    """
+    with _locked(persona_id):
+        posts = load_schedule(persona_id)
+        yield posts
+        save_schedule(persona_id, posts)
+
+
+def append_posts(persona_id: str, new_posts: List[dict]) -> None:
+    """把新貼文接在既有排程後面。"""
+    with editing_schedule(persona_id) as posts:
+        posts.extend(new_posts)
 
 
 def get_post(persona_id: str, post_id: str) -> Optional[dict]:
@@ -152,16 +253,15 @@ def get_post(persona_id: str, post_id: str) -> Optional[dict]:
 
 def update_post_fields(persona_id: str, post_id: str, **kwargs) -> bool:
     """通用欄位更新（可一次更新多個欄位）。value=None 表示刪除該欄位。"""
-    posts = load_schedule(persona_id)
-    for post in posts:
-        if post.get("post_id") == post_id:
-            for k, v in kwargs.items():
-                if v is None:
-                    post.pop(k, None)
-                else:
-                    post[k] = v
-            save_schedule(persona_id, posts)
-            return True
+    with editing_schedule(persona_id) as posts:
+        for post in posts:
+            if post.get("post_id") == post_id:
+                for k, v in kwargs.items():
+                    if v is None:
+                        post.pop(k, None)
+                    else:
+                        post[k] = v
+                return True
     return False
 
 
@@ -198,20 +298,19 @@ def set_post_schedule(persona_id: str, post_id: str, scheduled_at: Optional[str]
     """
     new_date = scheduled_local_date(scheduled_at) if scheduled_at is not None else None
 
-    posts = load_schedule(persona_id)
-    for post in posts:
-        if post.get("post_id") != post_id:
-            continue
-        if scheduled_at is None:
-            post.pop("scheduled_at", None)
-            if post.get("status") == "scheduled":
-                post["status"] = "draft"
-        else:
-            post["scheduled_at"] = scheduled_at
-            post["status"] = "scheduled"
-            post["date"] = new_date
-        save_schedule(persona_id, posts)
-        return post
+    with editing_schedule(persona_id) as posts:
+        for post in posts:
+            if post.get("post_id") != post_id:
+                continue
+            if scheduled_at is None:
+                post.pop("scheduled_at", None)
+                if post.get("status") == "scheduled":
+                    post["status"] = "draft"
+            else:
+                post["scheduled_at"] = scheduled_at
+                post["status"] = "scheduled"
+                post["date"] = new_date
+            return dict(post)
     return None
 
 

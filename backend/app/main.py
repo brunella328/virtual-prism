@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from app.api import genesis, life_stream, image, poc, auth, chat_sessions
 from app.api.deps import require_admin
 from app.services import backup_service, chat_session_cleanup
+from app.services.schedule_storage import ScheduleCorruptError
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +116,15 @@ def _client_ip(request: Request) -> str:
             )
         return peer
 
+
+
+@app.exception_handler(ScheduleCorruptError)
+async def schedule_corrupt_handler(request: Request, exc: ScheduleCorruptError):
+    """排程檔讀不懂：回 500 並保留檔案原狀，絕不當成空排程繼續寫入（#628）。"""
+    return JSONResponse(
+        {"detail": "排程資料讀取失敗，資料已保留未變動，請聯絡管理員"},
+        status_code=500,
+    )
 
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next):

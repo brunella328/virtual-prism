@@ -59,7 +59,7 @@ async def test_generate_schedule_loads_persona_from_storage():
         patch("app.services.comfyui_service.generate_image", new=AsyncMock(return_value="https://replicate.delivery/test.jpg")),
         patch("app.services.comfyui_service.build_realism_prompt", return_value="full prompt"),
         patch("app.services.life_stream_service.upload_from_url", new=AsyncMock(return_value="https://cloudinary.com/test.jpg")),
-        patch("app.services.life_stream_service.save_schedule"),
+        patch("app.services.life_stream_service.append_posts"),
         patch("asyncio.sleep", new=AsyncMock()),
     ):
         from app.services.life_stream_service import generate_weekly_schedule
@@ -107,7 +107,7 @@ async def test_generate_schedule_uses_appearance_prompt_fallback():
         patch("app.services.life_stream_service.client.messages.create", new=AsyncMock(return_value=mock_message)),
         patch("app.services.comfyui_service.generate_image", new=AsyncMock(return_value=None)),
         patch("app.services.comfyui_service.build_realism_prompt", side_effect=capture_build_prompt),
-        patch("app.services.life_stream_service.save_schedule"),
+        patch("app.services.life_stream_service.append_posts"),
         patch("asyncio.sleep", new=AsyncMock()),
     ):
         from app.services.life_stream_service import generate_weekly_schedule
@@ -147,7 +147,7 @@ async def test_schedule_prompt_and_user_message_agree_on_day_count():
         patch("app.services.comfyui_service.generate_image", new=AsyncMock(return_value="https://replicate.delivery/test.jpg")),
         patch("app.services.comfyui_service.build_realism_prompt", return_value="full prompt"),
         patch("app.services.life_stream_service.upload_from_url", new=AsyncMock(return_value="https://cloudinary.com/test.jpg")),
-        patch("app.services.life_stream_service.save_schedule"),
+        patch("app.services.life_stream_service.append_posts"),
         patch("asyncio.sleep", new=AsyncMock()),
     ):
         await generate_weekly_schedule(persona_id="user_days")

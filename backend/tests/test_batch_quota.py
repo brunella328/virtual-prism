@@ -141,7 +141,7 @@ async def test_model_returning_extra_days_is_capped():
         patch("app.services.life_stream_service.client.messages.create", new=AsyncMock(return_value=message)),
         patch("app.services.life_stream_service._generate_and_upload_image", new=image),
         patch("app.services.comfyui_service.build_realism_prompt", return_value="full"),
-        patch("app.services.life_stream_service.save_schedule"),
+        patch("app.services.life_stream_service.append_posts"),
         patch("asyncio.sleep", new=AsyncMock()),
     ):
         result = await generate_weekly_schedule(persona_id=UUID)

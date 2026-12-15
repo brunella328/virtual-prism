@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 from app.services import comfyui_service
 from app.services.persona_storage import load_persona
-from app.services.schedule_storage import save_schedule, load_schedule
+from app.services.schedule_storage import append_posts, editing_schedule
 from app.services.cloudinary_service import upload_from_url
 
 logger = logging.getLogger(__name__)
@@ -254,9 +254,9 @@ async def generate_weekly_schedule(persona_id: str, appearance_prompt: str = "")
         logger.info(f"🎨 Generating image for day {i+1}/{len(schedule)}...")
         days.append(await generate_day(item, i))
 
-    # 接在原本的排程後面，不覆蓋。生圖要 30 秒以上，所以存檔前才讀最新的排程，
-    # 生成期間別處新增的貼文（例如聊天發文）也不會被蓋掉。
-    save_schedule(persona_id, load_schedule(persona_id) + days)
+    # 接在原本的排程後面，不覆蓋（#626）。生圖要 30 秒以上，所以等圖都生完才在鎖內
+    # 讀最新的排程並寫回（#628），生成期間別處新增的貼文也不會被蓋掉。
+    append_posts(persona_id, days)
     logger.info(f"Schedule appended for persona_id={persona_id} (+{len(days)} posts)")
     return {"persona_id": persona_id, "generated_at": datetime.now().isoformat(), "schedule": days}
 
@@ -336,21 +336,21 @@ async def generate_single_post(
         camera_style=camera_style,
     )
 
-    # Step 3: Append 到現有排程
-    existing = load_schedule(persona_id)
-    next_day = max((p.get("day", 0) for p in existing), default=0) + 1
-    new_post = {
-        **item,
-        "post_id": str(uuid.uuid4()),
-        "day": next_day,
-        "date": date,
-        "image_url": image_url,
-        "image_prompt": full_prompt,
-        "seed": -1,
-        "status": "draft",
-        "scheduled_at": None,
-    }
-    save_schedule(persona_id, existing + [new_post])
+    # Step 3: Append 到現有排程（在鎖內讀、算 day、寫回）
+    with editing_schedule(persona_id) as existing:
+        next_day = max((p.get("day") or 0 for p in existing), default=0) + 1
+        new_post = {
+            **item,
+            "post_id": str(uuid.uuid4()),
+            "day": next_day,
+            "date": date,
+            "image_url": image_url,
+            "image_prompt": full_prompt,
+            "seed": -1,
+            "status": "draft",
+            "scheduled_at": None,
+        }
+        existing.append(new_post)
     logger.info(f"Single post generated for persona={persona_id} date={date} day={next_day} post_id={new_post['post_id']}")
     return new_post
 

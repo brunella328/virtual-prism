@@ -353,7 +353,7 @@ async def publish_draft(
     current_user: dict = Depends(get_current_user),
 ):
     import uuid
-    from app.services.schedule_storage import load_schedule, save_schedule, scheduled_local_date
+    from app.services.schedule_storage import append_posts, scheduled_local_date
 
     try:
         session = load_session(session_id)
@@ -384,9 +384,7 @@ async def publish_draft(
         "content_type": "chat_post",
     }
 
-    posts = load_schedule(session.persona_id)
-    posts.append(new_post)
-    save_schedule(session.persona_id, posts)
+    append_posts(session.persona_id, [new_post])
 
     # AC7：session 結束即清除，不保留對話記錄。
     # 貼文已寫進排程了，刪不掉不該讓這次 publish 失敗。

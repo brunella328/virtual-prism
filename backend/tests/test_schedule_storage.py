@@ -54,10 +54,13 @@ class TestSaveAndLoad:
         assert len(data["posts"]) == len(SAMPLE_POSTS)
         assert data["posts"][0]["post_id"] == "pid-1"
 
-    def test_load_ignores_corrupted_file(self, tmp_storage):
-        from app.services.schedule_storage import load_schedule
+    def test_load_refuses_a_corrupted_file(self, tmp_storage):
+        """#628：之前回傳 []，下一次寫入就把空排程寫回去，所有貼文永久消失。"""
+        import pytest
+        from app.services.schedule_storage import ScheduleCorruptError, load_schedule
         (tmp_storage / "bad.json").write_text("not json", encoding="utf-8")
-        assert load_schedule("bad") == []
+        with pytest.raises(ScheduleCorruptError):
+            load_schedule("bad")
 
     def test_load_auto_assigns_post_id_to_legacy_posts(self, tmp_storage):
         """舊資料（無 post_id）load 時自動補 UUID"""
