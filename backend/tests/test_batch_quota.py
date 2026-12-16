@@ -3,6 +3,8 @@
 
 之前扣額度時讀 result["posts"]，但 service 回傳的鍵是 "schedule"，
 所以每次都扣 0 篇，可以無限次批次生成，繞過每帳號 3 篇的上限。
+
+#635 起改為生成前預扣、失敗或少產出時退回，所以這裡直接看磁碟上的已用量。
 """
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -21,7 +23,9 @@ client = TestClient(app, raise_server_exceptions=False)
 
 
 @pytest.fixture(autouse=True)
-def isolated(monkeypatch):
+def isolated(monkeypatch, tmp_path):
+    from app.services import users_storage
+    monkeypatch.setattr(users_storage, "STORAGE_DIR", tmp_path)
     monkeypatch.setenv("API_SECRET_KEY", "")
     _rate_store.clear()
     yield
@@ -30,9 +34,15 @@ def isolated(monkeypatch):
 
 
 def login(posts_generated):
-    app.dependency_overrides[get_current_user] = lambda: {
-        "uuid": UUID, "email": "c@example.com", "posts_generated": posts_generated,
-    }
+    from app.services import users_storage
+    user = {"uuid": UUID, "email": "c@example.com", "posts_generated": posts_generated}
+    users_storage.save_user(user)
+    app.dependency_overrides[get_current_user] = lambda: dict(user)
+
+
+def used():
+    from app.services import users_storage
+    return users_storage.get_user_by_uuid(UUID)["posts_generated"]
 
 
 def _posts(n):
@@ -41,12 +51,12 @@ def _posts(n):
 
 @pytest.fixture
 def batch():
-    """模擬 service 成功產出一整批，記錄扣了多少額度。"""
+    """模擬 service 成功產出一整批。"""
     with patch(
         "app.services.life_stream_service.generate_weekly_schedule",
         new=AsyncMock(return_value={"persona_id": UUID, "schedule": _posts(SCHEDULE_DAYS)}),
-    ) as gen, patch("app.services.users_storage.increment_posts_generated") as charge:
-        yield gen, charge
+    ) as gen:
+        yield gen
 
 
 def generate():
@@ -60,47 +70,43 @@ def test_batch_size_fits_the_quota():
 
 class TestCharge:
     def test_charges_the_number_of_posts_produced(self, batch):
-        gen, charge = batch
         login(0)
         assert generate().status_code == 200
-        charge.assert_called_once_with(UUID, SCHEDULE_DAYS)
+        assert used() == SCHEDULE_DAYS
 
     def test_charges_what_was_actually_produced(self, batch):
-        gen, charge = batch
-        gen.return_value = {"persona_id": UUID, "schedule": _posts(2)}
+        batch.return_value = {"persona_id": UUID, "schedule": _posts(2)}
         login(0)
         generate()
-        charge.assert_called_once_with(UUID, 2)
+        assert used() == 2, "預扣 3 篇、只產出 2 篇，要退回 1 篇"
 
-    def test_failed_generation_charges_nothing(self, batch):
-        gen, charge = batch
-        gen.side_effect = RuntimeError("Replicate exploded")
+    @pytest.mark.parametrize("error", [RuntimeError("Replicate exploded"), ValueError("bad json"), Exception("boom")])
+    def test_failed_generation_charges_nothing(self, batch, error):
+        batch.side_effect = error
         login(0)
-        assert generate().status_code >= 500
-        charge.assert_not_called()
+        assert generate().status_code >= 400
+        assert used() == 0
 
 
 class TestNotEnoughQuota:
     @pytest.mark.parametrize("used", range(POST_QUOTA - SCHEDULE_DAYS + 1, POST_QUOTA))
     def test_partial_quota_is_403_and_nothing_is_generated(self, batch, used):
         """已用 1 篇時，再批次生成 3 篇會變 4 篇，超過上限。"""
-        gen, charge = batch
-        login(used)
+        login(used_before := used)
         resp = generate()
         assert resp.status_code == 403
-        remaining = POST_QUOTA - used
+        remaining = POST_QUOTA - used_before
         assert f"剩餘額度 {remaining} 篇" in resp.json()["detail"]
-        gen.assert_not_awaited()
-        charge.assert_not_called()
+        batch.assert_not_awaited()
+        assert globals()["used"]() == used_before, "被擋下的請求不可扣額度"
 
     @pytest.mark.parametrize("used", [POST_QUOTA, POST_QUOTA + 5])
     def test_used_up_quota_is_403(self, batch, used):
-        gen, charge = batch
         login(used)
         resp = generate()
         assert resp.status_code == 403
         assert "已達生成上限" in resp.json()["detail"]
-        gen.assert_not_awaited()
+        batch.assert_not_awaited()
 
 
 class TestRealChargeAgainstStorage:

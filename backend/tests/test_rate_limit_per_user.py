@@ -98,7 +98,7 @@ def fake_schedule():
     with patch(
         "app.services.life_stream_service.generate_weekly_schedule",
         new=AsyncMock(return_value={"schedule": []}),
-    ) as gen, patch("app.services.users_storage.increment_posts_generated"):
+    ) as gen, patch("app.services.users_storage.reserve_posts"), patch("app.services.users_storage.refund_posts"):
         yield gen
 
 

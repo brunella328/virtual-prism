@@ -34,27 +34,16 @@ async def generate_schedule(
 ):
     """T6: 根據人設自動規劃 SCHEDULE_DAYS 天圖文內容（含生圖）"""
     _verify_persona(persona_id)
-    generated = current_user.get("posts_generated", 0)
-    if generated >= POST_QUOTA:
-        raise HTTPException(
-            status_code=403,
-            detail=f"已達生成上限（{POST_QUOTA} 篇）。感謝使用 Virtual Prism！",
-        )
-    # 一整批要 SCHEDULE_DAYS 篇；剩的不夠就不生成，避免總數超過上限
-    remaining = POST_QUOTA - generated
+    # 一整批要 SCHEDULE_DAYS 篇，生成前先預扣（#635）；剩的不夠就不生成
     batch_size = life_stream_service.SCHEDULE_DAYS
-    if remaining < batch_size:
-        raise HTTPException(
-            status_code=403,
-            detail=f"剩餘額度 {remaining} 篇，不足以批次生成 {batch_size} 篇，請改用單篇新增。",
-        )
+    _reserve_or_403(current_user["uuid"], batch_size, batch=True)
+    produced = 0
     try:
         result = await life_stream_service.generate_weekly_schedule(
             persona_id=persona_id,
             appearance_prompt=req.appearance_prompt or "",
         )
-        # 依實際產出篇數扣額度（service 回傳的鍵是 schedule；之前讀 posts，永遠扣 0 篇）
-        users_storage.increment_posts_generated(current_user["uuid"], len(result["schedule"]))
+        produced = len(result["schedule"])
         return result
     except ValueError as e:
         # Persona 不存在或 JSON 格式錯誤
@@ -90,6 +79,21 @@ async def generate_schedule(
             status_code=500,
             detail=f"❌ 系統錯誤：{str(e)}。請檢查後端日誌或聯繫開發者。"
         )
+    finally:
+        # 依實際產出篇數計費：失敗全退，少產出退差額
+        users_storage.refund_posts(current_user["uuid"], batch_size - produced)
+
+def _reserve_or_403(user_uuid: str, count: int, batch: bool = False) -> None:
+    """生成前在鎖內預扣額度；不夠就 403，什麼都不扣（#635）。"""
+    try:
+        users_storage.reserve_posts(user_uuid, count, POST_QUOTA)
+    except users_storage.QuotaExceeded as e:
+        if e.remaining <= 0:
+            detail = f"已達生成上限（{POST_QUOTA} 篇）。感謝使用 Virtual Prism！"
+        else:
+            detail = f"剩餘額度 {e.remaining} 篇，不足以批次生成 {count} 篇，請改用單篇新增。"
+        raise HTTPException(status_code=403, detail=detail)
+
 
 def _verify_persona(persona_id: str):
     """確認 persona_id 合法（非空字串即可）。"""
@@ -114,12 +118,6 @@ async def generate_post(
                      若無傳入則使用 Persona 預設 content_types[0]
     """
     _verify_persona(persona_id)
-    generated = current_user.get("posts_generated", 0)
-    if generated >= POST_QUOTA:
-        raise HTTPException(
-            status_code=403,
-            detail=f"已達生成上限（{POST_QUOTA} 篇）。感謝使用 Virtual Prism！",
-        )
     from datetime import date as date_type
     # 驗證日期格式
     try:
@@ -140,12 +138,15 @@ async def generate_post(
     day_count = sum(1 for p in existing if p.get("date") == date)
     if day_count >= 3:
         raise HTTPException(status_code=422, detail=f"{date} 已達每日上限（3 篇）")
-    ref_url = ""
-    if reference_image:
-        from app.services.cloudinary_service import upload_file_bytes
-        data = await reference_image.read()
-        ref_url = await upload_file_bytes(data, folder="virtual_prism/refs")
+    # 便宜的檢查都過了，花錢（上傳、Claude、Replicate）之前先預扣 1 篇（#635）
+    _reserve_or_403(current_user["uuid"], 1)
+    produced = 0
     try:
+        ref_url = ""
+        if reference_image:
+            from app.services.cloudinary_service import upload_file_bytes
+            data = await reference_image.read()
+            ref_url = await upload_file_bytes(data, folder="virtual_prism/refs")
         post = await life_stream_service.generate_single_post(
             persona_id=persona_id,
             date=date,
@@ -154,13 +155,15 @@ async def generate_post(
             reference_image_url=ref_url,
             content_type=content_type,
         )
-        users_storage.increment_posts_generated(current_user["uuid"], 1)
+        produced = 1
         return post
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.exception(f"generate_post error: {e}")
         raise HTTPException(status_code=500, detail=f"生成失敗：{str(e)}")
+    finally:
+        users_storage.refund_posts(current_user["uuid"], 1 - produced)
 
 
 @router.get("/schedule/{persona_id}")

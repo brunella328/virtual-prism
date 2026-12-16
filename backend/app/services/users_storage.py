@@ -16,6 +16,7 @@ Schema:
 """
 import json
 from app.services.atomic_file import atomic_write_json
+from app.services.file_lock import locked
 import re
 import uuid
 from datetime import datetime, timezone
@@ -90,10 +91,54 @@ def verify_email(token: str) -> Optional[dict]:
     return None
 
 
+def _locked(user_uuid: str):
+    _ensure_dir()
+    return locked(STORAGE_DIR / f".{_path(user_uuid).stem}.lock")
+
+
 def increment_posts_generated(user_uuid: str, count: int = 1) -> Optional[dict]:
-    user = get_user_by_uuid(user_uuid)
-    if not user:
-        return None
-    user["posts_generated"] = user.get("posts_generated", 0) + count
-    save_user(user)
-    return user
+    with _locked(user_uuid):
+        user = get_user_by_uuid(user_uuid)
+        if not user:
+            return None
+        user["posts_generated"] = user.get("posts_generated", 0) + count
+        save_user(user)
+        return user
+
+
+# ── 額度預扣（my-first-business#635）──────────────────────────────────────────
+# 生成要 30 秒以上；「先檢查、生成完才扣」會讓同時送出的請求都看到舊的已用量而
+# 全部通過。改成生成前在鎖內讀最新已用量、檢查並預扣，失敗或少產出時再退回。
+
+class QuotaExceeded(Exception):
+    def __init__(self, remaining: int, requested: int, quota: int):
+        super().__init__(f"remaining {remaining} < requested {requested}")
+        self.remaining = remaining
+        self.requested = requested
+        self.quota = quota
+
+
+def reserve_posts(user_uuid: str, count: int, quota: int) -> None:
+    """在鎖內預扣 count 篇；剩餘不足時丟 QuotaExceeded，什麼都不扣。"""
+    with _locked(user_uuid):
+        user = get_user_by_uuid(user_uuid)
+        if not user:
+            raise QuotaExceeded(0, count, quota)
+        used = user.get("posts_generated", 0)
+        remaining = max(0, quota - used)
+        if remaining < count:
+            raise QuotaExceeded(remaining, count, quota)
+        user["posts_generated"] = used + count
+        save_user(user)
+
+
+def refund_posts(user_uuid: str, count: int) -> None:
+    """退回預扣但沒用到的篇數（不會退到 0 以下）。"""
+    if count <= 0:
+        return
+    with _locked(user_uuid):
+        user = get_user_by_uuid(user_uuid)
+        if not user:
+            return
+        user["posts_generated"] = max(0, user.get("posts_generated", 0) - count)
+        save_user(user)

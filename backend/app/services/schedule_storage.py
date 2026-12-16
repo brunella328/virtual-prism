@@ -57,16 +57,15 @@ IG 整合與 APScheduler 已於 f7789a0 移除，以下欄位曾被寫入為 Non
 """
 import json
 import uuid
-import fcntl
 import logging
 import os
-import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, List, Optional
 
 from app.services.atomic_file import atomic_write_text
+from app.services.file_lock import locked
 
 STORAGE_DIR = Path(__file__).parent.parent.parent / "data" / "schedules"
 logger = logging.getLogger(__name__)
@@ -76,37 +75,10 @@ class ScheduleCorruptError(RuntimeError):
     """排程檔存在但讀不懂。絕不可當成空排程，否則下一次寫入會把所有貼文蓋掉。"""
 
 
-# ---------------------------------------------------------------------------
-# 檔案鎖（my-first-business#628）
-# ---------------------------------------------------------------------------
-# 每份排程一個鎖檔 .{persona_id}.lock，用 fcntl.flock 互斥：跨執行緒、跨程序都有效。
-# flock 對同一程序內不同的 fd 也會互斥，所以巢狀呼叫（例如 editing_schedule
-# 裡面又呼叫 load_schedule）必須可重入，否則會自己鎖死——用 thread-local 記錄。
-_held = threading.local()
-
-
-@contextmanager
-def _locked(persona_id: str) -> Iterator[None]:
-    depth = getattr(_held, "depth", None)
-    if depth is None:
-        depth = _held.depth = {}
-    if depth.get(persona_id):
-        depth[persona_id] += 1
-        try:
-            yield
-        finally:
-            depth[persona_id] -= 1
-        return
-
+# 檔案鎖（#628）：每份排程一個鎖檔 .{persona_id}.lock，實作在 file_lock.py
+def _locked(persona_id: str):
     _ensure_dir()
-    with open(STORAGE_DIR / f".{persona_id}.lock", "a") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
-        depth[persona_id] = 1
-        try:
-            yield
-        finally:
-            depth[persona_id] = 0
-            fcntl.flock(fh, fcntl.LOCK_UN)
+    return locked(STORAGE_DIR / f".{persona_id}.lock")
 
 
 def _ensure_dir():

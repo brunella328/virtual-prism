@@ -53,6 +53,8 @@ flowchart LR
 
 **所有 JSON 檔**（使用者、Persona、排程、聊天 session）都經由 `app/services/atomic_file.py` 原子寫入：先寫暫存檔、fsync，再 `os.replace`。程序在任何時間點被停掉（例如重新部署），檔案不是舊的完整內容就是新的完整內容。暫存檔名是 `.{原檔名}.XXXX.tmp`，不會被各處的 `glob("*.json")` 掃到。不要再用 `open(path, "w")` 直接覆寫，`tests/test_atomic_writes.py` 會擋。
 
+檔案鎖實作在 `app/services/file_lock.py`（`fcntl.flock`，可重入，持有期間不可 `await`），排程與使用者額度共用；鎖檔一律點開頭（`.{id}.lock`），不會被 `glob("*.json")` 掃到，備份也會排除。
+
 排程檔另外的規則（#628）：
 - 每份排程有一個鎖檔 `.{persona_id}.lock`，用 `fcntl.flock` 互斥，跨執行緒、跨程序都有效，所以之後開多個 worker 也不會互相覆蓋。
 - 要改既有排程一律用 `editing_schedule()` 或 `append_posts()`，讀、改、寫都在鎖內完成；不要自己 `load_schedule` 再 `save_schedule`。鎖是同步的，區塊內不可 `await`。
@@ -82,7 +84,7 @@ flowchart LR
 
 **V7 LDR realism prompt** — 所有生圖 prompt 都加上低動態範圍、「未修圖的手機照片」後綴，降低被判定為 AI 生成的機率。
 
-**額度** — 每個帳號最多生成 `POST_QUOTA = 3` 篇圖文。單篇新增扣 1 篇；批次生成（`generate-schedule`）依實際產出篇數扣，一批固定最多 `SCHEDULE_DAYS = 3` 篇（模型多回的天數會被捨棄），剩餘額度不足一整批時回 403、不生成也不扣。新產出的貼文接在原本的排程後面，不會覆蓋既有貼文。Admin 可用 `POST /api/admin/quota/adjust` 加額度或歸零。聊天發文不佔這個額度。
+**額度** — 每個帳號最多生成 `POST_QUOTA = 3` 篇圖文。單篇新增扣 1 篇；批次生成（`generate-schedule`）依實際產出篇數扣，一批固定最多 `SCHEDULE_DAYS = 3` 篇（模型多回的天數會被捨棄），剩餘額度不足一整批時回 403、不生成也不扣。額度在**生成前預扣**（#635）：在使用者檔的鎖內讀最新已用量、檢查、預扣（`users_storage.reserve_posts`），所以同時送出多個請求也只會有剩餘額度那麼多個通過；生成失敗全額退回、批次少產出退差額（`refund_posts`）。預扣發生在上傳參考圖與呼叫 Claude／Replicate 之前，日期格式、每日 3 篇等檢查失敗時不扣。程序在生成途中被停掉（例如部署）時預扣不會退回，寧可少給一篇也不讓額度被繞過，需要時用 admin 端點補。新產出的貼文接在原本的排程後面，不會覆蓋既有貼文。Admin 可用 `POST /api/admin/quota/adjust` 加額度或歸零。聊天發文不佔這個額度。
 
 **聊天 session 不保留** — 聊天發文的問答只是產生長文的過程。`POST /api/chat-sessions/:session_id/publish` 寫完貼文就刪除 session；使用者中途離開的 session 由背景排程每 6 小時清一次，存活上限 24 小時（`CHAT_SESSION_TTL_HOURS`、`CHAT_SESSION_CLEANUP_INTERVAL_HOURS`）。
 
