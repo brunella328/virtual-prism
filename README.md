@@ -40,7 +40,7 @@
 
 | 層次 | 技術 |
 |------|------|
-| 前端 | Next.js 15（App Router）、React 18、TypeScript、Tailwind CSS |
+| 前端 | Next.js 16（App Router）、React 18、TypeScript、Tailwind CSS |
 | 後端 | Python FastAPI |
 | 資料儲存 | JSON 檔案（`backend/data/`，不進版控），沒有資料庫 |
 | LLM | Claude（Haiku：外觀分析、人設、內容規劃、聊天發文提問；Sonnet：聊天發文合成長文） |

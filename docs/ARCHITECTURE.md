@@ -40,7 +40,7 @@ flowchart LR
 
 | 層次 | 技術 |
 |------|------|
-| Frontend | Next.js 15（App Router）、React 18、TypeScript、Tailwind CSS |
+| Frontend | Next.js 16（App Router）、React 18、TypeScript、Tailwind CSS |
 | Backend | Python 3.11、FastAPI；登入 token 用 PyJWT（HS256） |
 | AI / LLM | Claude Haiku（外觀分析、人設、內容規劃、聊天發文提問）、Claude Sonnet（聊天發文合成長文） |
 | Image Gen | Replicate — `flux-kontext-max`（有參考臉照）／`flux-dev-realism`（無參考臉照） |
@@ -130,7 +130,7 @@ flowchart LR
 
 還沒登入的端點只能依 IP 計數：`POST /api/auth/register` 每小時 5 次、`POST /api/auth/login` 每 15 分鐘 10 次。「同一個客戶端」以 IP 判定，而請求裡的 header 是客戶端自己可以填的，所以只信任環境變數 `CLIENT_IP_HEADER` 指定、由前面那台代理設定的 header；沒設定時在 Railway 上用 `X-Real-IP`，其他環境只看連線來源位址。`X-Forwarded-For` 不會被讀取，`start.sh` 也用 `--no-proxy-headers` 讓 uvicorn 不去解讀它。服務在代理後面卻沒設對時，所有使用者會共用同一個額度，後端會記一行 warning。
 
-**依賴版本** — 後端依賴釘在 `backend/requirements.txt`，升級前後用 OSV 查漏洞（#633 升級後含間接依賴 0 個已知漏洞）。`anthropic==0.18.0` 與 httpx 0.28 以上不相容（建立 client 時會因 `proxies` 參數失敗），所以 httpx 釘在 0.26；要升 httpx 得先升 anthropic SDK。FastAPI 0.16x 起 `app.routes` 不再攤平子路由，測試要列舉路由請用 `backend/tests/_routes.py`。
+**依賴版本** — 後端依賴釘在 `backend/requirements.txt`，升級前後用 OSV 查漏洞（#633 升級後含間接依賴 0 個已知漏洞）。`anthropic==0.18.0` 與 httpx 0.28 以上不相容（建立 client 時會因 `proxies` 參數失敗），所以 httpx 釘在 0.26；要升 httpx 得先升 anthropic SDK。FastAPI 0.16x 起 `app.routes` 不再攤平子路由，測試要列舉路由請用 `backend/tests/_routes.py`。前端依賴用 `npm audit` 檢查（#637 升級到 Next 16.5.2、postcss 8.5.35 後 0 項）。Next 16 需要 Node 20.9 以上；React 仍是 18。
 
 ## 已知的缺口
 
