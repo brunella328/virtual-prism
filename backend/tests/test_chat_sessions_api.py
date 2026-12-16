@@ -85,7 +85,7 @@ def _rate_limit_error():
 
 def _no_background_synthesize():
     """Keep the endpoint from kicking off a real background synthesis."""
-    async def _noop(session_id):
+    async def _noop(session_id, attempt=None):
         return None
     return patch("app.api.chat_sessions._do_synthesize", new=_noop)
 
@@ -400,7 +400,7 @@ class TestSynthesizeEndpoint:
             res = client.post(f"/api/chat-sessions/{session.id}/synthesize")
         assert res.status_code == 202
 
-    @pytest.mark.parametrize("status", ["synthesizing", "published", "error"])
+    @pytest.mark.parametrize("status", ["published"])
     def test_rejects_sessions_in_other_states(self, as_logged_in_user, tmp_sessions, status):
         session = _store(status=status)
         with _no_background_synthesize():
@@ -890,3 +890,119 @@ class TestDeleteReferenceImage:
 
     def test_requires_login(self, tmp_sessions):
         assert client.delete(f"/api/chat-sessions/{uuid.uuid4()}/image").status_code == 401
+
+
+# ── #636：失敗或中斷的合成可以重試 ─────────────────────────────────────────────
+
+def _ago(seconds: int) -> str:
+    from datetime import datetime, timedelta, timezone
+    return (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
+
+
+class TestSynthesizeRetry:
+
+    def test_failed_synthesis_can_be_retried(self, as_logged_in_user, tmp_sessions):
+        session = _store(status="error", error_message="AI 生成失敗，請重試")
+        with _no_background_synthesize():
+            res = client.post(f"/api/chat-sessions/{session.id}/synthesize")
+        assert res.status_code == 202
+        reloaded = _reload(session.id)
+        assert reloaded.status == "synthesizing"
+        assert reloaded.error_message is None
+        assert reloaded.synthesis_started_at
+
+    def test_running_synthesis_is_not_triggered_twice(self, as_logged_in_user, tmp_sessions):
+        session = _store(status="synthesizing", synthesis_started_at=_ago(10))
+        with _no_background_synthesize():
+            res = client.post(f"/api/chat-sessions/{session.id}/synthesize")
+        assert res.status_code == 409
+        assert "還在生成中" in res.json()["detail"]
+
+    def test_stalled_synthesis_can_be_retried(self, as_logged_in_user, tmp_sessions):
+        """部署中斷背景任務後，狀態永遠停在 synthesizing。"""
+        from app.api.chat_sessions import SYNTHESIS_STALE_SECONDS
+        session = _store(status="synthesizing", synthesis_started_at=_ago(SYNTHESIS_STALE_SECONDS + 1))
+        with _no_background_synthesize():
+            res = client.post(f"/api/chat-sessions/{session.id}/synthesize")
+        assert res.status_code == 202
+
+    def test_old_data_without_a_start_time_can_be_retried(self, as_logged_in_user, tmp_sessions):
+        session = _store(status="synthesizing")
+        with _no_background_synthesize():
+            assert client.post(f"/api/chat-sessions/{session.id}/synthesize").status_code == 202
+
+    def test_claude_times_out_before_a_synthesis_counts_as_stalled(self, tmp_sessions):
+        from app.api.chat_sessions import SYNTHESIS_STALE_SECONDS, _do_synthesize
+        session = _store(status="synthesizing", synthesis_started_at=_ago(0))
+        with _patch_claude(return_value=_claude_reply("草稿")) as create:
+            asyncio.run(_do_synthesize(session.id, session.synthesis_started_at))
+        timeout = create.await_args.kwargs["timeout"]
+        assert 0 < timeout < SYNTHESIS_STALE_SECONDS
+
+    def test_superseded_attempt_does_not_overwrite_the_new_result(self, tmp_sessions):
+        """重試之後，舊的那次才回來：結果要丟掉。"""
+        from app.api.chat_sessions import _do_synthesize
+        from app.services.chat_session_storage import update_session
+        old_attempt = _ago(200)
+        session = _store(status="synthesizing", synthesis_started_at=old_attempt)
+        session.synthesis_started_at = _ago(1)          # 使用者已經重試
+        update_session(session)
+        with _patch_claude(return_value=_claude_reply("舊任務的草稿")):
+            asyncio.run(_do_synthesize(session.id, old_attempt))
+        reloaded = _reload(session.id)
+        assert reloaded.status == "synthesizing"
+        assert reloaded.draft_text != "舊任務的草稿"
+
+    def test_superseded_attempt_failing_does_not_mark_the_new_one_as_error(self, tmp_sessions):
+        from app.api.chat_sessions import _do_synthesize
+        from app.services.chat_session_storage import update_session
+        old_attempt = _ago(200)
+        session = _store(status="synthesizing", synthesis_started_at=old_attempt)
+        session.synthesis_started_at = _ago(1)
+        update_session(session)
+        with _patch_claude(side_effect=RuntimeError("timeout")):
+            asyncio.run(_do_synthesize(session.id, old_attempt))
+        assert _reload(session.id).status == "synthesizing"
+
+    def test_current_attempt_writes_its_result(self, tmp_sessions):
+        from app.api.chat_sessions import _do_synthesize
+        attempt = _ago(1)
+        session = _store(status="synthesizing", synthesis_started_at=attempt)
+        with _patch_claude(return_value=_claude_reply("新草稿")):
+            asyncio.run(_do_synthesize(session.id, attempt))
+        reloaded = _reload(session.id)
+        assert (reloaded.status, reloaded.draft_text) == ("done", "新草稿")
+
+    def test_end_to_end_failure_then_retry_succeeds(self, as_logged_in_user, tmp_sessions):
+        """之前：失敗 → 重試 409 → 卡住。"""
+        from app.api.chat_sessions import _do_synthesize
+        session = _store()
+        started = []
+
+        def capture(coro):
+            started.append(coro)
+            return MagicMock()
+
+        with patch("app.api.chat_sessions.asyncio.create_task", side_effect=capture):
+            assert client.post(f"/api/chat-sessions/{session.id}/synthesize").status_code == 202
+            with _patch_claude(side_effect=RuntimeError("Claude down")):
+                asyncio.run(started.pop())
+            assert _reload(session.id).status == "error"
+
+            assert client.post(f"/api/chat-sessions/{session.id}/synthesize").status_code == 202
+            with _patch_claude(return_value=_claude_reply("終於好了")):
+                asyncio.run(started.pop())
+        reloaded = _reload(session.id)
+        assert (reloaded.status, reloaded.draft_text, reloaded.error_message) == ("done", "終於好了", None)
+
+    @pytest.mark.parametrize("status", ["done", "error"])
+    def test_changing_an_answer_marks_the_draft_outdated(self, as_logged_in_user, tmp_sessions, status):
+        session = _store(status=status, draft_text="舊草稿")
+        res = client.post(f"/api/chat-sessions/{session.id}/answer", json={"question_index": 0, "answer": "新答案"})
+        assert res.status_code == 200
+        assert _reload(session.id).status == "questioning"
+
+    def test_answering_does_not_touch_a_running_synthesis(self, as_logged_in_user, tmp_sessions):
+        session = _store(status="synthesizing", synthesis_started_at=_ago(5))
+        client.post(f"/api/chat-sessions/{session.id}/answer", json={"question_index": 0, "answer": "x"})
+        assert _reload(session.id).status == "synthesizing"

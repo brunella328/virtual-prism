@@ -2,6 +2,7 @@
 Chat Sessions API — full CRUD + synthesize flow
 """
 import asyncio
+from datetime import datetime, timezone
 import json
 import logging
 import os
@@ -166,6 +167,10 @@ async def submit_answer(
     while len(session.answers) <= body.question_index:
         session.answers.append("")
     session.answers[body.question_index] = body.answer
+    # 答案改了，舊草稿（或上次的失敗）已經不對應，回到問答狀態，
+    # 草稿頁載入時才會重新合成（#636）
+    if session.status in ("done", "error"):
+        session.status = "questioning"
     update_session(session)
 
     return {
@@ -187,18 +192,50 @@ async def synthesize_draft(
         raise HTTPException(status_code=404, detail="Session not found")
     _check_session_owner(session, current_user)
 
-    if session.status not in ("questioning", "done"):
+    # error 可以重試；synthesizing 只有逾時（背景任務被部署中斷等）才能重來，
+    # 還在跑的不重複觸發、不重複花錢（#636）
+    if session.status == "synthesizing" and not _synthesis_is_stale(session):
+        raise HTTPException(status_code=409, detail="草稿還在生成中，請稍候")
+    if session.status not in ("questioning", "done", "error", "synthesizing"):
         raise HTTPException(status_code=409, detail=f"Session status is {session.status}")
 
+    attempt = datetime.now(timezone.utc).isoformat()
     session.status = "synthesizing"
+    session.error_message = None
+    session.synthesis_started_at = attempt
     update_session(session)
 
-    asyncio.create_task(_do_synthesize(session_id))
+    asyncio.create_task(_do_synthesize(session_id, attempt))
     return {"session_id": session_id, "status": "synthesizing"}
 
 
-async def _do_synthesize(session_id: str):
-    """背景合成任務（使用 async client，不阻塞 event loop）"""
+# Claude 呼叫的逾時要比「卡住」的判定短，否則逾時重試時舊任務可能還在跑
+SYNTHESIS_CLAUDE_TIMEOUT_SECONDS = 120
+SYNTHESIS_STALE_SECONDS = 180
+
+
+def _synthesis_is_stale(session) -> bool:
+    started = session.synthesis_started_at
+    if not started:
+        return True  # 舊資料沒有開始時間，無從判斷是否還在跑，允許重來
+    try:
+        started_at = datetime.fromisoformat(started)
+    except ValueError:
+        return True
+    return (datetime.now(timezone.utc) - started_at).total_seconds() > SYNTHESIS_STALE_SECONDS
+
+
+def _is_current_attempt(session, attempt: Optional[str]) -> bool:
+    """重試之後才結束的舊任務不可蓋掉新的結果。"""
+    return attempt is None or session.synthesis_started_at == attempt
+
+
+async def _do_synthesize(session_id: str, attempt: Optional[str] = None):
+    """背景合成任務（使用 async client，不阻塞 event loop）
+
+    attempt 是觸發這次合成時寫進 session 的 synthesis_started_at；寫回結果前
+    重新讀 session，不是同一次就丟掉結果（#636）。
+    """
     try:
         session = load_session(session_id)
 
@@ -227,8 +264,13 @@ async def _do_synthesize(session_id: str):
             model="claude-sonnet-4-6",
             max_tokens=2048,
             messages=[{"role": "user", "content": prompt}],
+            timeout=SYNTHESIS_CLAUDE_TIMEOUT_SECONDS,
         )
 
+        session = load_session(session_id)
+        if not _is_current_attempt(session, attempt):
+            logger.info(f"Discarding superseded synthesis for session {session_id}")
+            return
         session.draft_text = response.content[0].text.strip()
         session.error_message = None
         session.status = "done"
@@ -238,6 +280,8 @@ async def _do_synthesize(session_id: str):
         logger.error(f"Synthesize failed for session {session_id}: {type(e).__name__}: {e}")
         try:
             session = load_session(session_id)
+            if not _is_current_attempt(session, attempt):
+                return
             session.status = "error"
             session.error_message = "AI 生成失敗，請重試"
             update_session(session)

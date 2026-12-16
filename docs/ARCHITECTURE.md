@@ -55,6 +55,8 @@ flowchart LR
 
 檔案鎖實作在 `app/services/file_lock.py`（`fcntl.flock`，可重入，持有期間不可 `await`），排程與使用者額度共用；鎖檔一律點開頭（`.{id}.lock`），不會被 `glob("*.json")` 掃到，備份也會排除。
 
+**聊天合成的重試**（#636）— 合成在背景跑（`asyncio.create_task`），session 記下這次開始的時間 `synthesis_started_at`，也當作這次合成的識別。狀態是 `error`，或 `synthesizing` 但超過 `SYNTHESIS_STALE_SECONDS = 180` 秒（背景任務被部署中斷就會停在這裡）時可以重新觸發；還在跑的回 409，不重複花錢。Claude 呼叫逾時 120 秒，比卡住的判定短。背景任務寫回結果前會重讀 session，開始時間不是自己的（已經有人重試）就丟掉結果。改答案時，`done`／`error` 的 session 退回 `questioning`，草稿頁載入時才重新合成；草稿頁載入時先看狀態，草稿已好就直接顯示、合成中就等，重新整理不會再合成一次；輪詢 200 秒仍沒結果就顯示錯誤與重試按鈕。
+
 排程檔另外的規則（#628）：
 - 每份排程有一個鎖檔 `.{persona_id}.lock`，用 `fcntl.flock` 互斥，跨執行緒、跨程序都有效，所以之後開多個 worker 也不會互相覆蓋。
 - 要改既有排程一律用 `editing_schedule()` 或 `append_posts()`，讀、改、寫都在鎖內完成；不要自己 `load_schedule` 再 `save_schedule`。鎖是同步的，區塊內不可 `await`。

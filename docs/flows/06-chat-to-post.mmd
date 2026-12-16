@@ -20,9 +20,9 @@ flowchart TD
     end
 
     subgraph S3["③ 合成與編輯 — /chat-post/:sessionId/synthesize"]
-        F7["POST /api/chat-sessions/:session_id/synthesize\n202，背景執行"]:::api
-        F8{{"Claude Sonnet\n問答 → 300–500 字長文"}}:::ext
-        F9["GET /api/chat-sessions/:session_id/draft\n每 3 秒輪詢"]:::api
+        F7["POST /api/chat-sessions/:session_id/synthesize\n202，背景執行\nerror 或卡住超過 180 秒可重試；還在跑回 409"]:::api
+        F8{{"Claude Sonnet\n問答 → 300–500 字長文\n逾時 120 秒"}}:::ext
+        F9["GET /api/chat-sessions/:session_id/draft\n載入先看狀態；每 3 秒輪詢，200 秒仍無結果顯示重試"]:::api
         F10([草稿編輯器]):::screen
         F11[PATCH /api/chat-sessions/:session_id/draft]:::api
     end
@@ -35,7 +35,7 @@ flowchart TD
         F16[POST /api/chat-sessions/:session_id/publish]:::api
     end
 
-    ST[("Chat Session JSON\nquestioning → synthesizing → done / error")]:::store
+    ST[("Chat Session JSON\nquestioning → synthesizing → done / error\n改答案時 done / error 退回 questioning")]:::store
     SCH[("Schedule JSON Store\nstatus: scheduled, content_type: chat_post")]:::store
     DEL["刪除 session\n不保留對話記錄"]:::api
     CLEAN["cleanup_scheduler\n每 6 小時清掉超過 24 小時的 session"]:::api

@@ -6,6 +6,10 @@ import { apiGet, apiPost, apiPatch, ApiError } from "@/lib/api";
 
 type Status = "synthesizing" | "done" | "error";
 
+const POLL_INTERVAL_MS = 3000;
+// 比後端的 SYNTHESIS_STALE_SECONDS（180 秒）稍長，重試時後端才會接受
+const SYNTHESIS_TIMEOUT_MS = 200_000;
+
 export default function SynthesizePage() {
   const router = useRouter();
   const params = useParams();
@@ -17,6 +21,7 @@ export default function SynthesizePage() {
   const [wordCount, setWordCount] = useState(0);
   const [saving, setSaving] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pollStartedAt = useRef(0);
 
   const applyDraftData = (data: { status: string; draft_text?: string; error_message?: string }) => {
     setStatus(data.status as Status);
@@ -44,7 +49,16 @@ export default function SynthesizePage() {
 
   const startPolling = () => {
     if (intervalRef.current) clearInterval(intervalRef.current);
+    pollStartedAt.current = Date.now();
     intervalRef.current = setInterval(async () => {
+      // 後端合成卡住（例如部署時中斷）時不會再有結果；超過逾時就讓使用者重試，
+      // 後端同樣把這麼久的合成視為卡住、允許重來（#636）
+      if (Date.now() - pollStartedAt.current > SYNTHESIS_TIMEOUT_MS) {
+        if (intervalRef.current) clearInterval(intervalRef.current);
+        setStatus("error");
+        setErrorMessage("生成時間過長，請重新生成");
+        return;
+      }
       try {
         const data = await apiGet(`/api/chat-sessions/${sessionId}/draft`);
         if (data.status === "done" || data.status === "error") {
@@ -54,23 +68,33 @@ export default function SynthesizePage() {
       } catch {
         // ignore transient errors
       }
-    }, 3000);
+    }, POLL_INTERVAL_MS);
   };
 
-  // Initial: trigger synthesize then start polling
+  // 載入時先看狀態：草稿已好就直接顯示、合成中就等，只有還沒合成時才觸發。
+  // 之前一載入就觸發合成，重新整理頁面會再花一次 Claude、蓋掉原本的草稿（#636）
   useEffect(() => {
-    requestSynthesize();
-    startPolling();
-
-    // Immediate first poll
-    apiGet(`/api/chat-sessions/${sessionId}/draft`).then((data) => {
-      if (data.status === "done" || data.status === "error") {
-        applyDraftData(data);
-        if (intervalRef.current) clearInterval(intervalRef.current);
-      }
-    }).catch(() => {});
+    let cancelled = false;
+    apiGet(`/api/chat-sessions/${sessionId}/draft`)
+      .then((data) => {
+        if (cancelled) return;
+        if (data.status === "done" || data.status === "error") {
+          applyDraftData(data);
+        } else if (data.status === "synthesizing") {
+          startPolling();
+        } else {
+          requestSynthesize();
+          startPolling();
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        requestSynthesize();
+        startPolling();
+      });
 
     return () => {
+      cancelled = true;
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
