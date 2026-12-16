@@ -25,7 +25,7 @@
 
 | 功能 | 狀態 | 流程圖 |
 |------|------|--------|
-| 帳號（註冊、信箱驗證、登入、忘記密碼） | ✅ 已完成 | [01](docs/flows/01-auth.mmd) |
+| 帳號（註冊、信箱驗證、登入、忘記密碼、刪除帳號） | ✅ 已完成 | [01](docs/flows/01-auth.mmd) |
 | Persona 建立與編輯 | ✅ 已完成 | [02](docs/flows/02-onboarding.mmd) |
 | Dashboard 月曆 | ✅ 已完成 | [03](docs/flows/03-dashboard.mmd) |
 | 5 種內容類型 | ✅ 已完成 | [04](docs/flows/04-content-types.mmd) |

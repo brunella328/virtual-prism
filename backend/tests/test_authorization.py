@@ -39,6 +39,7 @@ ROUTE_POLICY = {
     ("POST", "/api/auth/logout"): PUBLIC,
     ("POST", "/api/auth/forgot-password"): PUBLIC,
     ("POST", "/api/auth/reset-password"): PUBLIC,
+    ("POST", "/api/auth/delete-account"): LOGIN,
     ("GET", "/api/auth/verify-email"): PUBLIC,
     ("POST", "/api/auth/resend-verification"): PUBLIC,
     ("POST", "/api/auth/dev/reset-verification"): PUBLIC,

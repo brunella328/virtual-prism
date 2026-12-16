@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app.api import genesis, life_stream, image, poc, auth, chat_sessions
+from app.api import genesis, life_stream, image, poc, auth, chat_sessions, account
 from app.api.deps import require_admin
 from app.services import backup_service, chat_session_cleanup
 from app.services.schedule_storage import ScheduleCorruptError
@@ -202,6 +202,7 @@ app.include_router(image.router,       prefix="/api/image",        tags=["Image 
 app.include_router(life_stream.router, prefix="/api/life-stream",  tags=["Life Stream"])
 app.include_router(poc.router,         prefix="/api",              tags=["POC"])
 app.include_router(auth.router,        prefix="/api/auth",         tags=["Auth"])
+app.include_router(account.router,     prefix="/api/auth",         tags=["Auth"])
 app.include_router(chat_sessions.router, prefix="/api",             tags=["Chat Sessions"])
 
 

@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 import app.api.cost_limits as cl
-from app.api import chat_sessions, genesis, life_stream
+from app.api import account, chat_sessions, genesis, life_stream
 from app.api.auth import get_current_user
 from app.api.deps import cost_limit
 from app.main import app
@@ -32,6 +32,7 @@ PAID_ROUTES = {
     ("POST", "/chat-sessions", "chat_sessions"): "create-chat",
     ("POST", "/chat-sessions/{session_id}/synthesize", "chat_sessions"): "synthesize",
     ("POST", "/chat-sessions/{session_id}/image", "chat_sessions"): "chat-image",
+    ("POST", "/delete-account", "account"): "delete-account",
 }
 
 
@@ -58,7 +59,7 @@ def _limits_on(route):
 @pytest.mark.parametrize("key", PAID_ROUTES, ids=lambda k: f"{k[0]} {k[1]}")
 def test_every_paid_route_has_its_cost_limit(key):
     method, path, module = key
-    router = {"genesis": genesis, "life_stream": life_stream, "chat_sessions": chat_sessions}[module].router
+    router = {"genesis": genesis, "life_stream": life_stream, "chat_sessions": chat_sessions, "account": account}[module].router
     route = next(r for r in router.routes if r.path == path and method in r.methods)
     assert _limits_on(route) == {PAID_ROUTES[key]}
 
@@ -68,7 +69,7 @@ def test_every_limit_in_the_table_is_used():
 
 
 def test_every_new_paid_action_has_a_daily_ceiling():
-    for name in ("regenerate", "create-persona", "confirm-persona", "create-chat", "synthesize", "chat-image"):
+    for name in ("regenerate", "create-persona", "confirm-persona", "create-chat", "synthesize", "chat-image", "delete-account"):
         windows = dict((w, n) for n, w in cl.COST_LIMITS[name][1])
         assert cl.MINUTE in windows and cl.DAY in windows, name
 

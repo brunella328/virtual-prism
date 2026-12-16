@@ -194,3 +194,13 @@ def reset_password(token_hash: str, new_hashed_password: str, now: float) -> Opt
         user["session_epoch"] = int(user.get("session_epoch", 0)) + 1
         save_user(user)
         return user
+
+
+def delete_user(user_uuid: str) -> bool:
+    """刪除帳號檔（#642）。之後這個帳號的所有登入憑證都會因找不到使用者而 401。"""
+    with _locked(user_uuid):
+        try:
+            _path(user_uuid).unlink()
+            return True
+        except FileNotFoundError:
+            return False

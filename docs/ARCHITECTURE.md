@@ -111,6 +111,8 @@ flowchart LR
 
 **忘記密碼**（#641）— `POST /api/auth/forgot-password` 不管帳號存不存在都回同一句話。帳號存在時產生 32 bytes 的隨機重設碼，使用者檔只存 SHA-256（`reset_token_hash`）與到期時間（1 小時），原文只出現在寄出的信裡；再申請一次會讓舊連結失效。`POST /api/auth/reset-password` 在使用者檔的鎖內核對，重設碼一次性；成功後 Email 視為已驗證，並把 `session_epoch` +1：憑證帶 `ep`，與使用者檔不一致就 401，所以**這個帳號所有既有的登入（包括被偷走的）都會失效**。重設後不自動登入。本機（`FRONTEND_URL` 含 localhost）回應會多一個 `dev_reset_url`，與註冊相同。
 
+**刪除帳號**（#642）— 設定頁 → `POST /api/auth/delete-account`，要登入且再輸入一次密碼（被偷走的 cookie 不能直接刪帳號），依使用者限流防猜密碼。刪除帳號、Persona、排程、聊天 session（`user_id` 或 `persona_id` 是這個 uuid），以及這些 JSON 裡出現的、屬於我們 cloud 的 Cloudinary 圖片（`app/services/account_deletion.py`）。帳號檔最後才刪，中途失敗時可以用同一組帳密重試；圖片在本機資料刪完後盡力刪除，失敗只記 log、不擋刪除。刪除後舊憑證都 401，同一個 Email 可以重新註冊（新的 uuid）。備份不改寫：刪除的資料最遲在備份輪替後消失（每 6 小時一份、保留 7 份，約 42 小時）。沒存進任何 JSON 的上傳圖（例如 onboarding 分析到一半就離開）無法追蹤，不會被刪。
+
 `X-Api-Key` 會打包進前端 bundle，等於公開，它只用來擋掉不是我們前端發出的請求，**不是任何人的身分證明**。`ADMIN_API_KEY` 不出現在前端；未設定、或與 `API_SECRET_KEY` 相同時，admin 端點一律回 503。
 
 **一個帳號一個 Persona** — `persona_id` 就是使用者的 uuid。建立 Persona 時後端一律帶入登入者的 uuid，不接受其他值。
@@ -129,6 +131,7 @@ flowchart LR
 | `POST /api/chat-sessions` | 5 | 30 |
 | `POST /api/chat-sessions/:session_id/synthesize` | 3 | 30 |
 | `POST /api/chat-sessions/:session_id/image` | 10 | 60 |
+| `POST /api/auth/delete-account`（不花錢，防猜密碼） | 5 | 10 |
 
 計數存在記憶體（沒設 `REDIS_URL`），每次部署歸零。新增會花錢的端點時要登記進上限表，`backend/tests/test_cost_limits.py` 會檢查。
 

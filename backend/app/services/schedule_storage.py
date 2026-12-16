@@ -261,3 +261,13 @@ def set_post_schedule(persona_id: str, post_id: str, scheduled_at: Optional[str]
 def update_post_image(persona_id: str, post_id: str, image_url: str, image_prompt: str) -> bool:
     """套用重繪結果：更新 image_url 與 image_prompt"""
     return update_post_fields(persona_id, post_id, image_url=image_url, image_prompt=image_prompt)
+
+
+def delete_schedule(persona_id: str) -> bool:
+    """刪除整份排程（刪除帳號用，#642）。檔案不存在不算錯誤。"""
+    with _locked(persona_id):
+        try:
+            (STORAGE_DIR / f"{persona_id}.json").unlink()
+            return True
+        except FileNotFoundError:
+            return False

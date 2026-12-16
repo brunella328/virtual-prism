@@ -37,6 +37,9 @@ flowchart TD
         R2["POST /api/auth/forgot-password\n不洩漏帳號是否存在；每信箱每小時 3 封"]:::api
         R3([Reset Password Page]):::screen
         R4["POST /api/auth/reset-password\n重設碼一次性、1 小時；session_epoch +1"]:::api
+        D1([Settings — 刪除帳號]):::screen
+        D2["POST /api/auth/delete-account\n再輸入密碼；聊天 → 排程 → Persona → 帳號"]:::api
+        D3{{Cloudinary — destroy}}:::ext
 
         A1 -->|email + password| A4
         A4 -->|bcrypt hash + uuid| A7
@@ -56,6 +59,10 @@ flowchart TD
         R3 -->|token + 新密碼| R4
         R4 -->|換密碼、既有登入全部失效| A7
         R4 -->|導回| A2
+        D1 -->|password| D2
+        D2 -->|刪除名下所有資料| A7
+        D2 -->|盡力刪除圖片| D3
+        D2 -->|/login?deleted=1| A2
     end
 
     %% ─────────────────────────────────────────────

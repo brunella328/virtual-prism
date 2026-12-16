@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useUser } from '@/contexts/UserContext'
 import Navbar from '@/components/Navbar'
+import DeleteAccountSection from '@/components/DeleteAccountSection'
 import { apiHeaders } from '@/lib/api'
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
@@ -21,9 +22,12 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState<string | null>(null)
   const [loadingStyle, setLoadingStyle] = useState(false)
+  // 刪除帳號後由 handleAccountDeleted 自己導頁；不設這個旗標的話，登出清掉狀態時
+  // 下面「沒登入就去 /login」會搶先導頁，蓋掉帶著「已刪除」提示的網址（#642）
+  const leavingAfterDelete = useRef(false)
 
   useEffect(() => {
-    if (!isLoading && !userId) {
+    if (!isLoading && !userId && !leavingAfterDelete.current) {
       router.push('/login')
     }
   }, [userId, isLoading, router])
@@ -50,6 +54,13 @@ export default function SettingsPage() {
   const handleLogout = () => {
     logout()
     router.push('/login')
+  }
+
+  // 帳號已在後端刪除：清掉本機的登入狀態，帶著提示回登入頁
+  const handleAccountDeleted = async () => {
+    leavingAfterDelete.current = true
+    router.replace('/login?deleted=1')
+    await logout()
   }
 
   const handleSaveChatStyle = async () => {
@@ -129,6 +140,8 @@ export default function SettingsPage() {
             >
               登出
             </button>
+
+            <DeleteAccountSection onDeleted={handleAccountDeleted} />
           </div>
         )}
 

@@ -97,3 +97,26 @@ def purge_expired_sessions(max_age_hours: float) -> int:
         except OSError as e:
             logger.warning("Could not purge chat session %s: %s", path.name, e)
     return removed
+
+
+def delete_sessions_owned_by(user_uuid: str) -> int:
+    """刪除這個帳號的所有聊天 session（刪除帳號用，#642）。
+
+    user_id 是建立者；舊資料可能沒有 user_id，persona_id 等於 uuid 的也算。
+    讀不出來的檔案不屬於任何可辨識的帳號，跳過不動。
+    """
+    if not DATA_DIR.exists():
+        return 0
+    deleted = 0
+    for path in DATA_DIR.glob("*.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if user_uuid in (data.get("user_id"), data.get("persona_id")):
+            try:
+                path.unlink()
+                deleted += 1
+            except FileNotFoundError:
+                pass
+    return deleted

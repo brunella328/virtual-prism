@@ -22,6 +22,12 @@ export default function LoginPage() {
   const [needsVerification, setNeedsVerification] = useState(false)
   const [resendLoading, setResendLoading] = useState(false)
   const [resendMsg, setResendMsg] = useState('')
+  const [accountDeleted, setAccountDeleted] = useState(false)
+
+  // 刪除帳號後導過來（#642）
+  useEffect(() => {
+    setAccountDeleted(new URLSearchParams(window.location.search).get('deleted') === '1')
+  }, [])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -68,6 +74,12 @@ export default function LoginPage() {
     <main className="min-h-screen flex items-center justify-center bg-gray-50">
       <div className="w-full max-w-sm bg-white rounded-2xl shadow-sm p-8 space-y-6">
         <h1 className="text-2xl font-bold text-center">登入 Virtual Prism</h1>
+
+        {accountDeleted && (
+          <p className="text-sm text-gray-600 bg-gray-50 border border-gray-200 rounded-xl p-3 text-center">
+            帳號與資料已刪除。
+          </p>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>

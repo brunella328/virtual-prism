@@ -165,3 +165,25 @@ async def upload_face_image(file_bytes: bytes, content_type: str = "image/jpeg")
 
     logger.info(f"Face image uploaded to Cloudinary: {secure_url}")
     return secure_url
+
+
+async def destroy_image(public_id: str) -> bool:
+    """刪除一張圖（刪除帳號用，#642）。已經不存在（not found）也算成功。"""
+    if not CLOUDINARY_CLOUD_NAME or not CLOUDINARY_API_KEY or not CLOUDINARY_API_SECRET:
+        raise ValueError("Cloudinary 環境變數未設定")
+    timestamp = str(int(time.time()))
+    params = {"public_id": public_id, "timestamp": timestamp}
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        r = await client.post(
+            f"https://api.cloudinary.com/v1_1/{CLOUDINARY_CLOUD_NAME}/image/destroy",
+            data={
+                "api_key": CLOUDINARY_API_KEY,
+                "timestamp": timestamp,
+                "public_id": public_id,
+                "signature": _make_signature(params, CLOUDINARY_API_SECRET),
+            },
+        )
+    if r.status_code != 200:
+        logger.error(f"Cloudinary destroy failed for {public_id}: {r.status_code} {r.text[:200]}")
+        return False
+    return r.json().get("result") in ("ok", "not found")
