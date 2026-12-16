@@ -53,8 +53,10 @@ def _status(token):
     return exc.value.status_code
 
 
-def test_token_issued_by_the_old_library_still_works():
-    assert _user(JOSE_TOKEN_VALID)["uuid"] == UUID
+def test_token_issued_before_revocation_support_is_rejected():
+    """#633 時舊憑證仍可用；#640 起憑證要有 jti 才能在登出時撤銷，
+    沒有 jti 的舊憑證無法撤銷，一律視為無效（部署後重新登入一次）。"""
+    assert _status(JOSE_TOKEN_VALID) == 401
 
 
 def test_expired_old_token_is_rejected():
@@ -66,6 +68,8 @@ def test_new_token_round_trips():
     assert isinstance(token, str)
     assert _user(token)["uuid"] == UUID
     claims = jwt.decode(token, SECRET, algorithms=["HS256"])
+    assert len(claims["jti"]) >= 32 and claims["jti"] != jwt.decode(auth._create_token(UUID), SECRET, algorithms=["HS256"])["jti"]
+    assert claims["iat"] <= claims["exp"]
     exp = datetime.fromtimestamp(claims["exp"], timezone.utc)
     assert timedelta(days=auth.ACCESS_TOKEN_EXPIRE_DAYS - 1) < exp - datetime.now(timezone.utc) <= timedelta(days=auth.ACCESS_TOKEN_EXPIRE_DAYS)
 

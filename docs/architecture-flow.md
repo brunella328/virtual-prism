@@ -32,7 +32,7 @@ flowchart TD
         A6[GET  /api/auth/verify-email]:::api
         A7[(Users JSON Store)]:::store
         A8{{Resend — Email Service}}:::ext
-        A9[JWT Cookie — 14 days]:::store
+        A9["JWT Cookie — 14 days\n登出時撤銷這張（revoked_tokens.json）"]:::store
 
         A1 -->|email + password| A4
         A4 -->|bcrypt hash + uuid| A7

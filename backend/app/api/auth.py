@@ -5,9 +5,11 @@ POST /api/auth/register          — 註冊（email + password），寄驗證信
 POST /api/auth/login             — 登入，回傳 JWT（需已驗證 email）
 GET  /api/auth/verify-email      — 驗證 email（?token=xxx），回傳 JWT
 GET  /api/auth/me                — 當前用戶資訊（需 JWT）
+POST /api/auth/logout            — 登出：刪 cookie，並在伺服器端撤銷這張憑證（#640）
 """
 import os
 import logging
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -16,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 import jwt  # PyJWT（#633：python-jose 已無人維護，且有無修正版的漏洞）
 from pydantic import BaseModel, EmailStr
 
-from app.services import users_storage
+from app.services import token_revocation, users_storage
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -55,8 +57,21 @@ def _verify_password(plain: str, hashed: str) -> bool:
 
 
 def _create_token(user_uuid: str) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS)
-    return jwt.encode({"sub": user_uuid, "exp": expire}, SECRET_KEY, algorithm=ALGORITHM)
+    now = datetime.now(timezone.utc)
+    claims = {
+        "sub": user_uuid,
+        "iat": now,
+        "exp": now + timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS),
+        "jti": uuid.uuid4().hex,  # 登出時用它撤銷這一張（#640）
+    }
+    return jwt.encode(claims, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def _decode_token(token: str) -> dict:
+    """驗簽、驗效期；沒有 jti 的舊憑證無法撤銷，一律視為無效（#640）。"""
+    return jwt.decode(
+        token, SECRET_KEY, algorithms=[ALGORITHM], options={"require": ["exp", "sub", "jti"]}
+    )
 
 
 def _set_auth_cookie(response: Response, token: str) -> None:
@@ -77,11 +92,16 @@ def get_current_user(request: Request) -> dict:
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
     try:
-        payload = jwt.decode(
-            token, SECRET_KEY, algorithms=[ALGORITHM], options={"require": ["exp", "sub"]}
-        )
+        payload = _decode_token(token)
         user_uuid: str = payload["sub"]
     except jwt.InvalidTokenError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    try:
+        revoked = token_revocation.is_revoked(payload["jti"])
+    except token_revocation.RevocationStoreError:
+        logger.exception("Revocation store unreadable")
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="登入狀態暫時無法確認，請稍後再試")
+    if revoked:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
 
     user = users_storage.get_user_by_uuid(user_uuid)
@@ -240,7 +260,21 @@ def login(body: LoginRequest, response: Response):
 
 
 @router.post("/logout")
-def logout(response: Response):
+def logout(request: Request, response: Response):
+    # 只刪 cookie 的話，被偷走的憑證到過期前都還能用；在伺服器端撤銷這一張（#640）。
+    # 沒帶或帶了無效的憑證就沒有東西要撤銷，照樣刪 cookie、回 200。
+    token = request.cookies.get("token")
+    if token:
+        try:
+            payload = _decode_token(token)
+        except jwt.InvalidTokenError:
+            payload = None
+        if payload:
+            try:
+                token_revocation.revoke(payload["jti"], payload["exp"])
+            except token_revocation.RevocationStoreError:
+                logger.exception("Revocation store unreadable; token not revoked")
+                raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="登出失敗，請稍後再試")
     response.delete_cookie(key="token", path="/", samesite="none" if _IS_PRODUCTION else "lax")
     return {"message": "Logged out"}
 

@@ -107,6 +107,8 @@ flowchart LR
 | 擁有者 | `persona_id` 必須等於登入者的 uuid，否則 403 | 排程、Persona、圖文生成、聊天發文 |
 | Admin | `X-Admin-Key`，對應 `ADMIN_API_KEY` | `/api/admin/*` |
 
+**登出與憑證撤銷**（#640）— 憑證效期 14 天，每張都有隨機的 `jti`。登出時把這張的 `jti` 記進 `data/revoked_tokens.json`（Volume 上，部署與重啟後仍有效，備份也會包含），到期時間等於憑證的 `exp`，寫入時清掉過期項目；之後這張憑證在所有需要登入的端點都是 401。只撤銷那一台裝置，其他裝置的憑證不受影響。沒有 `jti` 的憑證（#640 之前發的）無法撤銷，一律視為無效。撤銷清單讀不到時回 503、不當作空清單，檔案保留不覆蓋。
+
 `X-Api-Key` 會打包進前端 bundle，等於公開，它只用來擋掉不是我們前端發出的請求，**不是任何人的身分證明**。`ADMIN_API_KEY` 不出現在前端；未設定、或與 `API_SECRET_KEY` 相同時，admin 端點一律回 503。
 
 **一個帳號一個 Persona** — `persona_id` 就是使用者的 uuid。建立 Persona 時後端一律帶入登入者的 uuid，不接受其他值。

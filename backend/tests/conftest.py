@@ -38,3 +38,10 @@ def clear_rate_store():
     _rate_store.clear()
     yield
     _rate_store.clear()
+
+
+@pytest.fixture(autouse=True)
+def isolated_revocation_store(tmp_path, monkeypatch):
+    """登出會寫撤銷清單（#640）；測試不可寫進真的 backend/data。"""
+    from app.services import token_revocation
+    monkeypatch.setattr(token_revocation, "STORE_PATH", tmp_path / "revoked_tokens.json")
