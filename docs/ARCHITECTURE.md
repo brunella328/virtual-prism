@@ -130,7 +130,7 @@ flowchart LR
 
 還沒登入的端點只能依 IP 計數：`POST /api/auth/register` 每小時 5 次、`POST /api/auth/login` 每 15 分鐘 10 次。「同一個客戶端」以 IP 判定，而請求裡的 header 是客戶端自己可以填的，所以只信任環境變數 `CLIENT_IP_HEADER` 指定、由前面那台代理設定的 header；沒設定時在 Railway 上用 `X-Real-IP`，其他環境只看連線來源位址。`X-Forwarded-For` 不會被讀取，`start.sh` 也用 `--no-proxy-headers` 讓 uvicorn 不去解讀它。服務在代理後面卻沒設對時，所有使用者會共用同一個額度，後端會記一行 warning。
 
-**依賴版本** — 後端依賴釘在 `backend/requirements.txt`，升級前後用 OSV 查漏洞（#633 升級後含間接依賴 0 個已知漏洞）。`anthropic==0.18.0` 與 httpx 0.28 以上不相容（建立 client 時會因 `proxies` 參數失敗），所以 httpx 釘在 0.26；要升 httpx 得先升 anthropic SDK。FastAPI 0.16x 起 `app.routes` 不再攤平子路由，測試要列舉路由請用 `backend/tests/_routes.py`。前端依賴用 `npm audit` 檢查（#637 升級到 Next 16.5.2、postcss 8.5.35 後 0 項）。Next 16 需要 Node 20.9 以上；React 仍是 18。`requirements.txt` 只放程式真的 import 的套件（#638），`tests/test_requirements_in_use.py` 雙向檢查；沒被 import 但執行時需要的（`uvicorn`、`python-multipart`）要寫進測試的例外清單並附原因。
+**依賴版本** — 後端依賴釘在 `backend/requirements.txt`，升級前後用 OSV 查漏洞（#633 升級後含間接依賴 0 個已知漏洞）。`anthropic==0.18.0` 與 httpx 0.28 以上不相容（建立 client 時會因 `proxies` 參數失敗），所以 httpx 釘在 0.26；要升 httpx 得先升 anthropic SDK。FastAPI 0.16x 起 `app.routes` 不再攤平子路由，測試要列舉路由請用 `backend/tests/_routes.py`。前端依賴用 `npm audit` 檢查（#637 升級到 Next 16.5.2、postcss 8.5.35 後 0 項）。Next 16 需要 Node 20.9 以上；React 仍是 18。`requirements.txt` 只放程式真的 import 的套件（#638），`tests/test_requirements_in_use.py` 雙向檢查；沒被 import 但執行時需要的（`uvicorn`、`python-multipart`）要寫進測試的例外清單並附原因。基底映像 `python:3.11-slim` 自帶的 pip／setuptools 在 Dockerfile 先升級並釘版本（#639），OSV 檢查範圍是映像內全部套件（含基底自帶），目前 0 項。
 
 ## 已知的缺口
 

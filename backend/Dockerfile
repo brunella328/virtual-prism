@@ -5,6 +5,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf 
 
 WORKDIR /app
 
+# 基底映像自帶的 pip 24.0／setuptools 79.0.1 有已知漏洞，先升級並釘版本（#639）
+RUN pip install --no-cache-dir --upgrade pip==26.3.1 setuptools==84.2.1
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 

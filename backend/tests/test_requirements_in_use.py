@@ -96,3 +96,22 @@ def test_removed_packages_stay_removed():
     reqs = _requirements()
     for name in ("openai", "sqlalchemy", "asyncpg", "pinecone-client", "slowapi"):
         assert name not in reqs, name
+
+
+# ── 映像內的打包工具（my-first-business#639）────────────────────────────────
+
+def _dockerfile_runs():
+    return [l.strip() for l in (BACKEND / "Dockerfile").read_text().splitlines() if l.strip().startswith("RUN ")]
+
+
+def test_image_upgrades_pip_and_setuptools_before_installing_requirements():
+    """python:3.11-slim 自帶的 pip 24.0／setuptools 79.0.1 有已知漏洞。"""
+    runs = _dockerfile_runs()
+    install = next(i for i, r in enumerate(runs) if "-r requirements.txt" in r)
+    upgrade = next((i for i, r in enumerate(runs) if "--upgrade" in r and "pip==" in r), None)
+    assert upgrade is not None and upgrade < install, "要在安裝 requirements 之前升級 pip"
+    line = runs[upgrade]
+    for tool in ("pip", "setuptools"):
+        m = re.search(rf"\b{tool}==(\d+)\.", line)
+        assert m, f"{tool} 要釘版本"
+        assert int(m.group(1)) >= {"pip": 26, "setuptools": 84}[tool], f"{tool} 版本退回有漏洞的舊版"
