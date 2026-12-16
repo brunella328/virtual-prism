@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 import bcrypt
 import resend
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from jose import JWTError, jwt
+import jwt  # PyJWT（#633：python-jose 已無人維護，且有無修正版的漏洞）
 from pydantic import BaseModel, EmailStr
 
 from app.services import users_storage
@@ -77,9 +77,11 @@ def get_current_user(request: Request) -> dict:
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        user_uuid: str = payload.get("sub")
-    except JWTError:
+        payload = jwt.decode(
+            token, SECRET_KEY, algorithms=[ALGORITHM], options={"require": ["exp", "sub"]}
+        )
+        user_uuid: str = payload["sub"]
+    except jwt.InvalidTokenError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
 
     user = users_storage.get_user_by_uuid(user_uuid)

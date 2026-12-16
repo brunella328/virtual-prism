@@ -43,11 +43,8 @@ def _normalize(path: str) -> str:
 
 
 def _registered_routes() -> set[tuple[str, str]]:
-    routes = set()
-    for route in app.routes:
-        for method in getattr(route, "methods", None) or ():
-            routes.add((method, _normalize(route.path)))
-    return routes
+    from tests._routes import registered_routes
+    return {(method, _normalize(path)) for method, path in registered_routes(app)}
 
 
 def _rel(path: Path) -> str:

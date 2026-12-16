@@ -94,14 +94,11 @@ def _url(path: str, persona_id: str = ME["uuid"]) -> str:
 
 
 def _registered_api_routes():
-    found = set()
-    for route in app.routes:
-        if not route.path.startswith("/api"):
-            continue
-        for method in (getattr(route, "methods", None) or ()):
-            if method not in ("HEAD", "OPTIONS"):
-                found.add((method, route.path))
-    return found
+    from tests._routes import registered_routes
+    return {
+        (method, path) for method, path in registered_routes(app)
+        if path.startswith("/api") and method not in ("HEAD", "OPTIONS")
+    }
 
 
 # ── fixtures ──────────────────────────────────────────────────────────────────
