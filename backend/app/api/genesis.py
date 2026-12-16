@@ -5,7 +5,7 @@ import logging
 from app.models.persona import PersonaCreate, PersonaCard, PersonaResponse
 from app.services import genesis_service
 from app.api.auth import get_current_user
-from app.api.deps import assert_owns_persona, require_persona_owner, rate_limit_per_user
+from app.api.deps import assert_owns_persona, require_persona_owner, cost_limit
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 @router.post("/analyze-appearance")
 async def analyze_appearance(
     images: List[UploadFile] = File(...),
-    current_user: dict = Depends(rate_limit_per_user("analyze-appearance", 5, 60)),
+    current_user: dict = Depends(cost_limit("analyze-appearance")),
 ):
     """T2: 視覺反推 — 分析上傳圖片，輸出外觀描述 Prompt"""
     if len(images) > 3:
@@ -48,7 +48,7 @@ async def create_persona(
     persona_id: Optional[str] = Form(None),
     reference_image: Optional[UploadFile] = File(None),
     content_types: Optional[str] = Form(None),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(cost_limit("create-persona")),
 ):
     """T3: 人設稜鏡 — 一句話描述生成完整人設 JSON
 
@@ -153,7 +153,7 @@ async def get_persona(persona_id: str, _owner: dict = Depends(require_persona_ow
 
 
 @router.post("/confirm-persona")
-async def confirm_persona(persona: PersonaCard, current_user: dict = Depends(get_current_user)):
+async def confirm_persona(persona: PersonaCard, current_user: dict = Depends(cost_limit("confirm-persona"))):
     """T4: 確認並鎖定人設（只能存成自己的 persona）"""
     if persona.id:
         assert_owns_persona(persona.id, current_user)

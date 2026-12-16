@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter, useParams } from "next/navigation";
-import { apiGet, apiPost, apiPatch } from "@/lib/api";
+import { apiGet, apiPost, apiPatch, ApiError } from "@/lib/api";
 
 type Status = "synthesizing" | "done" | "error";
 
@@ -30,6 +30,18 @@ export default function SynthesizePage() {
     }
   };
 
+  // 觸發合成。被限流（429）時後端根本沒開始合成，輪詢只會等到舊的狀態，
+  // 所以要停止輪詢、直接顯示原因，不能卡在「生成中」或默默顯示舊草稿。
+  const requestSynthesize = () => {
+    apiPost(`/api/chat-sessions/${sessionId}/synthesize`, {}).catch((err) => {
+      if (err instanceof ApiError && err.status === 429) {
+        if (intervalRef.current) clearInterval(intervalRef.current);
+        setStatus("error");
+        setErrorMessage(err.message);
+      }
+    });
+  };
+
   const startPolling = () => {
     if (intervalRef.current) clearInterval(intervalRef.current);
     intervalRef.current = setInterval(async () => {
@@ -47,7 +59,7 @@ export default function SynthesizePage() {
 
   // Initial: trigger synthesize then start polling
   useEffect(() => {
-    apiPost(`/api/chat-sessions/${sessionId}/synthesize`, {}).catch(() => {});
+    requestSynthesize();
     startPolling();
 
     // Immediate first poll
@@ -74,7 +86,7 @@ export default function SynthesizePage() {
     setEditedText("");
     setWordCount(0);
     setErrorMessage("");
-    apiPost(`/api/chat-sessions/${sessionId}/synthesize`, {}).catch(() => {});
+    requestSynthesize();
     startPolling();
   };
 

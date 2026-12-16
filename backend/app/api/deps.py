@@ -76,20 +76,27 @@ def require_dev_tools(current_user: dict = Depends(get_current_user)) -> dict:
     return current_user
 
 
-def rate_limit_per_user(name: str, max_requests: int, window_seconds: int):
-    """登入後依使用者 uuid 計數的限流。
+def cost_limit(name: str):
+    """登入後依使用者 uuid 計數的限流，上限查 app/api/cost_limits.py。
 
     放在登入（與擁有者）檢查之後：未登入的請求在那裡就被擋下，
     不會占用任何人的額度；每位使用者各自計數，不會互相影響。
     """
+    from app.api.cost_limits import COST_LIMITS, period_label, wait_label
+    label, windows = COST_LIMITS[name]  # 名稱打錯在 import 時就失敗，不會變成沒有限流
+
     def dependency(current_user: dict = Depends(get_current_user)) -> dict:
-        from app.services.rate_limiter import is_rate_limited
-        key = f"rl:user:{name}:{current_user['uuid']}"
-        if is_rate_limited(key, max_requests, window_seconds):
-            raise HTTPException(
-                status_code=429,
-                detail="請求過於頻繁，請稍後再試",
-                headers={"Retry-After": str(window_seconds)},
-            )
+        from app.services.rate_limiter import is_rate_limited, retry_after
+        for max_requests, window in sorted(windows, key=lambda w: w[1]):
+            key = f"rl:user:{name}:{window}:{current_user['uuid']}"
+            if is_rate_limited(key, max_requests, window):
+                wait = retry_after(key, window)
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"{label}次數已達上限（{period_label(window)}最多 {max_requests} 次），請 {wait_label(wait)}後再試",
+                    headers={"Retry-After": str(wait)},
+                )
         return current_user
+
+    dependency.cost_limit_name = name  # 讓測試能確認每個花錢的端點都有掛上
     return dependency

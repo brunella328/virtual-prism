@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useUser } from '@/contexts/UserContext'
 import { storage } from '@/lib/storage'
-import { apiHeaders } from '@/lib/api'
+import { apiHeaders, errorFromResponse } from '@/lib/api'
 import { analyzeAppearance, type AppearanceData } from '@/lib/appearance'
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
@@ -103,7 +103,7 @@ export default function OnboardingPage() {
       if (contentTypes.length > 0) formData2.append('content_types', JSON.stringify(contentTypes))
 
       const personaRes = await fetch(`${API}/api/genesis/create-persona`, { method: 'POST', credentials: 'include', headers: apiHeaders(), body: formData2 })
-      if (!personaRes.ok) throw new Error(`Persona API error: ${personaRes.status}`)
+      if (!personaRes.ok) throw await errorFromResponse(personaRes)
       const personaResult: PersonaResult = await personaRes.json()
       setPersona(personaResult)
       setEditedPersona(personaResult.persona)

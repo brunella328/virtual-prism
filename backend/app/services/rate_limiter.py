@@ -3,9 +3,10 @@ Rate limiter 的計數儲存：Redis（有設 REDIS_URL 時）或單一 process 
 
 兩種用法：
   - app/main.py 的 middleware：依客戶端 IP 計數（註冊、登入，還沒登入所以只能看 IP）
-  - app/api/deps.py 的 rate_limit_per_user：登入之後依使用者 uuid 計數
+  - app/api/deps.py 的 cost_limit：登入之後依使用者 uuid 計數（上限表在 app/api/cost_limits.py）
 """
 import logging
+import math
 import os
 import time
 import uuid as _uuid
@@ -59,6 +60,19 @@ def is_rate_limited(key: str, max_req: int, window: int) -> bool:
         return False
 
 
+def retry_after(key: str, window: int) -> int:
+    """被擋下之後還要等幾秒，才會有一筆舊紀錄滑出時間窗（至少 1 秒）。"""
+    if _redis is not None:
+        oldest = _redis.zrange(key, 0, 0, withscores=True)
+        if not oldest:
+            return 1
+        remaining = window - (time.time() - oldest[0][1])
+    else:
+        entries = _rate_store.get(key) or []
+        if not entries:
+            return 1
+        remaining = window - (time.monotonic() - min(entries))
+    return max(1, math.ceil(remaining))
 
 def backend_name() -> str:
     return "redis" if _redis is not None else "memory"

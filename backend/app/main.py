@@ -60,7 +60,7 @@ _PUBLIC_PATHS = {
 # Rate limiting — Redis (preferred) with in-memory fallback
 # ---------------------------------------------------------------------------
 # 這裡只放「還沒登入、只能看 IP」的端點。登入後的端點依使用者計數，
-# 用 app/api/deps.py 的 rate_limit_per_user（在登入檢查之後才計數）。
+# 用 app/api/deps.py 的 cost_limit（在登入檢查之後才計數）。
 _RATE_LIMITS = {
     # 登入系統強化的 AC：註冊每 IP 每小時 5 次、登入每 IP 15 分鐘 10 次。
     # 改這兩個數字前先改 AC；tests/test_rate_limiting.py 把它們釘住。

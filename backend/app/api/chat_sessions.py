@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from typing import Optional
 
 from app.api.auth import get_current_user
-from app.api.deps import assert_owns_persona
+from app.api.deps import assert_owns_persona, cost_limit
 from app.models.chat_session import ChatSession
 from app.services.chat_session_storage import (
     save_session,
@@ -60,7 +60,7 @@ class CreateChatSessionRequest(BaseModel):
 @router.post("/chat-sessions")
 async def create_chat_session(
     req: CreateChatSessionRequest,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(cost_limit("create-chat")),
 ):
     """T1: 用戶輸入話題 → Claude Haiku 生成引導問題 → 回傳問題清單"""
     if not req.topic.strip():
@@ -179,7 +179,7 @@ async def submit_answer(
 @router.post("/chat-sessions/{session_id}/synthesize", status_code=202)
 async def synthesize_draft(
     session_id: str,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(cost_limit("synthesize")),
 ):
     try:
         session = load_session(session_id)
@@ -290,7 +290,7 @@ async def save_draft(
 async def upload_reference_image(
     session_id: str,
     image: UploadFile = File(...),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(cost_limit("chat-image")),
 ):
     """選填的參考圖，作為圖文風格參考（Epic AC5）。"""
     try:

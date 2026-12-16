@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useUser } from '@/contexts/UserContext'
 import { storage } from '@/lib/storage'
-import { apiHeaders } from '@/lib/api'
+import { apiHeaders, errorFromResponse } from '@/lib/api'
 import MonthCalendar, { type DayContent } from '@/components/life-stream/MonthCalendar'
 import AddPostModal from '@/components/life-stream/AddPostModal'
 import PostSchedulePanel from '@/components/life-stream/PostSchedulePanel'
@@ -236,7 +236,7 @@ function DashboardInner() {
         headers: apiHeaders(),
         body: fd,
       })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      if (!res.ok) throw await errorFromResponse(res)
       const result = await res.json()
       setSchedule(prev => prev.map(s => s.post_id === post_id ? { ...s, status: 'draft' } : s))
       setPendingRegen({ post_id, image_url: result.image_url, image_prompt: result.image_prompt })

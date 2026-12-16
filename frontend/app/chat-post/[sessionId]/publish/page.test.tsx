@@ -20,7 +20,8 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({ sessionId: 'sess-1' }),
 }))
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async () => ({
+  ApiError: (await vi.importActual<typeof import('@/lib/api')>('@/lib/api')).ApiError,
   apiGet: mocks.apiGet,
   apiUpload: mocks.apiUpload,
   apiDelete: mocks.apiDelete,
@@ -128,6 +129,15 @@ describe('參考圖上傳（AC5）', () => {
     await waitFor(() => expect(screen.getByText(/參考圖上傳失敗/)).toBeTruthy())
     const publish = screen.getByRole('button', { name: /確認排程/ }) as HTMLButtonElement
     expect(publish.disabled).toBe(false)
+  })
+
+  it('被限流時顯示後端說明的原因（#634）', async () => {
+    const { ApiError } = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+    mocks.apiUpload.mockRejectedValue(new ApiError('上傳參考圖次數已達上限（每分鐘最多 10 次），請 30 秒後再試', 429, 30))
+    await renderPage()
+    fireEvent.change(fileInput(), { target: { files: [aFile()] } })
+    await waitFor(() => expect(screen.getByText(/上傳參考圖次數已達上限（每分鐘最多 10 次），請 30 秒後再試/)).toBeTruthy())
+    expect(screen.getByText('確認排程')).toBeTruthy()
   })
 
   it('上傳失敗後不顯示預覽', async () => {

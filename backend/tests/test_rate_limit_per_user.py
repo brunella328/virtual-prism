@@ -5,7 +5,7 @@
   - 分析外觀：最後一段固定是 "analyze-appearance" → 全站共用每分鐘 5 次
   - 產生排程：最後一段是路徑裡的 persona_id → 未登入的人可以把別人的額度用光
 
-現在用 app/api/deps.py 的 rate_limit_per_user，在登入（與擁有者）檢查之後才計數。
+現在用 app/api/deps.py 的 cost_limit（#634 起上限集中在 app/api/cost_limits.py），在登入（與擁有者）檢查之後才計數。
 """
 from unittest.mock import AsyncMock, patch
 
@@ -64,7 +64,7 @@ class TestAnalyzeAppearance:
         resp = analyze()
         assert resp.status_code == 429
         assert resp.headers["Retry-After"] == "60"
-        assert resp.json()["detail"] == "請求過於頻繁，請稍後再試"
+        assert resp.json()["detail"].startswith("分析參考圖次數已達上限（每分鐘最多 5 次）")
         assert fake_analysis.await_count == 5, "被擋下的那次不該呼叫 Claude"
 
     def test_one_user_running_out_does_not_block_another(self, fake_analysis):

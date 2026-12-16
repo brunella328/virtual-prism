@@ -109,7 +109,22 @@ flowchart LR
 
 **開發工具** — `POST /api/image/generate`、`POST /api/image/retest`、`POST /api/poc/model-comparison` 會花生圖費用又沒有額度限制，需要登入，且 `ENV=production` 時回 404。
 
-**頻率限制** — 分兩種，超過都回 429 並帶 `Retry-After`。登入後的端點依使用者計數，在登入與擁有者檢查之後才算，未登入的請求不占任何人的額度：`POST /api/genesis/analyze-appearance` 每人每分鐘 5 次、`POST /api/life-stream/generate-schedule/:persona_id` 每人每分鐘 2 次（`backend/app/api/deps.py` 的 `rate_limit_per_user`）。還沒登入的端點只能依 IP 計數：`POST /api/auth/register` 每小時 5 次、`POST /api/auth/login` 每 15 分鐘 10 次。「同一個客戶端」以 IP 判定，而請求裡的 header 是客戶端自己可以填的，所以只信任環境變數 `CLIENT_IP_HEADER` 指定、由前面那台代理設定的 header；沒設定時在 Railway 上用 `X-Real-IP`，其他環境只看連線來源位址。`X-Forwarded-For` 不會被讀取，`start.sh` 也用 `--no-proxy-headers` 讓 uvicorn 不去解讀它。服務在代理後面卻沒設對時，所有使用者會共用同一個額度，後端會記一行 warning。
+**頻率限制** — 分兩種，超過都回 429 並帶 `Retry-After`。登入後會花錢（Claude、Replicate、Cloudinary）的端點依使用者計數，在登入與擁有者檢查之後才算，未登入的請求不占任何人的額度。上限全部登記在 `backend/app/api/cost_limits.py`，由 `backend/app/api/deps.py` 的 `cost_limit` 套用；一個動作可以同時有每分鐘與每天的上限，先檢查短的，被擋下的請求不占長的次數。429 的 `detail` 寫明動作、上限與還要等多久，`Retry-After` 是實際要等的秒數（#634）：
+
+| 端點 | 每分鐘 | 每天 |
+|---|---|---|
+| `POST /api/genesis/analyze-appearance` | 5 | — |
+| `POST /api/life-stream/generate-schedule/:persona_id` | 2 | — |
+| `POST /api/life-stream/regenerate/:content_id` | 3 | 30 |
+| `POST /api/genesis/create-persona` | 3 | 10 |
+| `POST /api/genesis/confirm-persona` | 3 | 10 |
+| `POST /api/chat-sessions` | 5 | 30 |
+| `POST /api/chat-sessions/:session_id/synthesize` | 3 | 30 |
+| `POST /api/chat-sessions/:session_id/image` | 10 | 60 |
+
+計數存在記憶體（沒設 `REDIS_URL`），每次部署歸零。新增會花錢的端點時要登記進上限表，`backend/tests/test_cost_limits.py` 會檢查。
+
+還沒登入的端點只能依 IP 計數：`POST /api/auth/register` 每小時 5 次、`POST /api/auth/login` 每 15 分鐘 10 次。「同一個客戶端」以 IP 判定，而請求裡的 header 是客戶端自己可以填的，所以只信任環境變數 `CLIENT_IP_HEADER` 指定、由前面那台代理設定的 header；沒設定時在 Railway 上用 `X-Real-IP`，其他環境只看連線來源位址。`X-Forwarded-For` 不會被讀取，`start.sh` 也用 `--no-proxy-headers` 讓 uvicorn 不去解讀它。服務在代理後面卻沒設對時，所有使用者會共用同一個額度，後端會記一行 warning。
 
 **依賴版本** — 後端依賴釘在 `backend/requirements.txt`，升級前後用 OSV 查漏洞（#633 升級後含間接依賴 0 個已知漏洞）。`anthropic==0.18.0` 與 httpx 0.28 以上不相容（建立 client 時會因 `proxies` 參數失敗），所以 httpx 釘在 0.26；要升 httpx 得先升 anthropic SDK。FastAPI 0.16x 起 `app.routes` 不再攤平子路由，測試要列舉路由請用 `backend/tests/_routes.py`。
 
@@ -121,4 +136,4 @@ flowchart LR
 - 排程時間到了不會有任何提醒（沒有 email 或推播），使用者得自己記得回來分享。
 - `/schedule` 頁沒有任何導覽入口。
 - 沒有 Admin 後台畫面，三個 admin 端點都靠人工發 HTTP 請求。
-- 一鍵重繪（`POST /api/life-stream/regenerate/:content_id`）不計入額度，登入的使用者可以不限次數重繪。
+- 一鍵重繪（`POST /api/life-stream/regenerate/:content_id`）不計入額度，只受頻率限制（每人每天 30 次）。

@@ -5,7 +5,7 @@ import anthropic
 import logging
 from app.services import life_stream_service, users_storage
 from app.api.auth import get_current_user
-from app.api.deps import assert_owns_persona, require_persona_owner, rate_limit_per_user
+from app.api.deps import assert_owns_persona, require_persona_owner, cost_limit
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -30,7 +30,7 @@ async def generate_schedule(
     persona_id: str,
     req: GenerateScheduleRequest,
     current_user: dict = Depends(require_persona_owner),
-    _rate_limit: dict = Depends(rate_limit_per_user("generate-schedule", 2, 60)),
+    _rate_limit: dict = Depends(cost_limit("generate-schedule")),
 ):
     """T6: 根據人設自動規劃 SCHEDULE_DAYS 天圖文內容（含生圖）"""
     _verify_persona(persona_id)
@@ -274,7 +274,7 @@ async def regenerate(
     instruction: str = Form(""),
     persona_id: str = Form(""),
     reference_image: Optional[UploadFile] = File(None),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(cost_limit("regenerate")),
 ):
     """一鍵重繪：用正確的 scene_prompt + face_image_url 重新生圖"""
     # persona_id 決定用誰的臉照與外觀 prompt，只能是自己的

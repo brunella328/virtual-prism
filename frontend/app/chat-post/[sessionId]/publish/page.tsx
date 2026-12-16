@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
-import { apiGet, apiHeaders, apiUpload, apiDelete } from "@/lib/api";
+import { apiGet, apiHeaders, apiUpload, apiDelete, ApiError } from "@/lib/api";
 import { toDatetimeLocalValue, datetimeLocalToIso } from "@/lib/datetime";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -54,9 +54,13 @@ export default function PublishPage() {
       form.append("image", file);
       const data = await apiUpload(`/api/chat-sessions/${sessionId}/image`, form);
       setImageUrl(data.image_url);
-    } catch {
+    } catch (err) {
       // 參考圖是選填的，上傳失敗不該擋住排程
-      setImageError("參考圖上傳失敗，可直接排程或稍後再試");
+      setImageError(
+        err instanceof ApiError && err.status === 429
+          ? `${err.message}；也可以不加參考圖直接排程`
+          : "參考圖上傳失敗，可直接排程或稍後再試"
+      );
     } finally {
       setUploading(false);
     }

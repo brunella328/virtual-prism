@@ -13,6 +13,37 @@ export function apiHeaders(extra?: Record<string, string>): Record<string, strin
 }
 
 // ---------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly retryAfter?: number) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+// 429 時後端的 detail 已經是給使用者看的中文（哪個動作、上限多少、還要等多久），
+// 直接拿來當錯誤訊息；其他狀態維持原本的 "API Error: <status>"。
+export async function errorFromResponse(res: Response): Promise<ApiError> {
+  let detail: unknown
+  try {
+    detail = (await res.json())?.detail
+  } catch {
+    detail = undefined
+  }
+  const wait = Number(res.headers.get('Retry-After'))
+  const retryAfter = Number.isFinite(wait) && wait > 0 ? wait : undefined
+  const message =
+    res.status === 429 && typeof detail === 'string' && detail
+      ? detail
+      : res.status === 429
+        ? '操作太頻繁，請稍後再試'
+        : `API Error: ${res.status}`
+  return new ApiError(message, res.status, retryAfter)
+}
+
+// ---------------------------------------------------------------------------
 // Generic helpers
 // ---------------------------------------------------------------------------
 
@@ -21,7 +52,7 @@ export async function apiGet(path: string) {
     credentials: 'include',
     headers: apiHeaders(),
   })
-  if (!res.ok) throw new Error(`API Error: ${res.status}`)
+  if (!res.ok) throw await errorFromResponse(res)
   return res.json()
 }
 
@@ -32,7 +63,7 @@ export async function apiPost(path: string, body: unknown) {
     headers: apiHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   })
-  if (!res.ok) throw new Error(`API Error: ${res.status}`)
+  if (!res.ok) throw await errorFromResponse(res)
   return res.json()
 }
 
@@ -43,7 +74,7 @@ export async function apiPatch(path: string, body: unknown) {
     headers: apiHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   })
-  if (!res.ok) throw new Error(`API Error: ${res.status}`)
+  if (!res.ok) throw await errorFromResponse(res)
   return res.json()
 }
 
@@ -55,7 +86,7 @@ export async function apiUpload(path: string, body: FormData) {
     headers: apiHeaders(),
     body,
   })
-  if (!res.ok) throw new Error(`API Error: ${res.status}`)
+  if (!res.ok) throw await errorFromResponse(res)
   return res.json()
 }
 
@@ -65,6 +96,6 @@ export async function apiDelete(path: string) {
     credentials: 'include',
     headers: apiHeaders(),
   })
-  if (!res.ok) throw new Error(`API Error: ${res.status}`)
+  if (!res.ok) throw await errorFromResponse(res)
   return res.json()
 }
