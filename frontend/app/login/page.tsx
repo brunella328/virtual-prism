@@ -83,7 +83,12 @@ export default function LoginPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">密碼</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-sm font-medium text-gray-700">密碼</label>
+              <Link href="/forgot-password" className="text-xs text-gray-500 hover:text-black hover:underline">
+                忘記密碼？
+              </Link>
+            </div>
             <input
               type="password"
               required

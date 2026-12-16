@@ -6,9 +6,14 @@ POST /api/auth/login             — 登入，回傳 JWT（需已驗證 email）
 GET  /api/auth/verify-email      — 驗證 email（?token=xxx），回傳 JWT
 GET  /api/auth/me                — 當前用戶資訊（需 JWT）
 POST /api/auth/logout            — 登出：刪 cookie，並在伺服器端撤銷這張憑證（#640）
+POST /api/auth/forgot-password   — 寄重設密碼信（不洩漏帳號是否存在）（#641）
+POST /api/auth/reset-password    — 用信裡的重設碼換新密碼，並讓既有登入全部失效（#641）
 """
+import hashlib
 import os
 import logging
+import secrets
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -19,6 +24,7 @@ import jwt  # PyJWT（#633：python-jose 已無人維護，且有無修正版的
 from pydantic import BaseModel, EmailStr
 
 from app.services import token_revocation, users_storage
+from app.services.rate_limiter import is_rate_limited
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -58,11 +64,13 @@ def _verify_password(plain: str, hashed: str) -> bool:
 
 def _create_token(user_uuid: str) -> str:
     now = datetime.now(timezone.utc)
+    user = users_storage.get_user_by_uuid(user_uuid) or {}
     claims = {
         "sub": user_uuid,
         "iat": now,
         "exp": now + timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS),
         "jti": uuid.uuid4().hex,  # 登出時用它撤銷這一張（#640）
+        "ep": int(user.get("session_epoch", 0)),  # 重設密碼時 +1，舊憑證全部失效（#641）
     }
     return jwt.encode(claims, SECRET_KEY, algorithm=ALGORITHM)
 
@@ -107,6 +115,8 @@ def get_current_user(request: Request) -> dict:
     user = users_storage.get_user_by_uuid(user_uuid)
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    if payload.get("ep", 0) != user.get("session_epoch", 0):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
     return user
 
 
@@ -133,6 +143,28 @@ def _send_verification_email(email: str, token: str) -> None:
         logger.error(f"Failed to send verification email to {email}: {e}")
 
 
+def _send_password_reset_email(email: str, reset_url: str) -> None:
+    try:
+        resend.Emails.send({
+            "from": RESEND_FROM,
+            "to": email,
+            "subject": "重設你的 Virtual Prism 密碼",
+            "html": f"""
+<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px">
+  <h2 style="margin-bottom:8px">重設密碼</h2>
+  <p style="color:#555">有人（希望是你）申請重設這個帳號的密碼。點擊下方按鈕設定新密碼，連結 {RESET_TOKEN_TTL_SECONDS // 60} 分鐘內有效、只能用一次。</p>
+  <a href="{reset_url}"
+     style="display:inline-block;margin-top:16px;padding:12px 24px;background:#000;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">
+    設定新密碼
+  </a>
+  <p style="margin-top:24px;color:#999;font-size:12px">或複製此連結：{reset_url}</p>
+  <p style="margin-top:16px;color:#999;font-size:12px">如果不是你申請的，忽略這封信即可，密碼不會改變。</p>
+</div>""",
+        })
+    except Exception as e:
+        logger.error(f"Failed to send password reset email to {email}: {e}")
+
+
 # ── Schema ───────────────────────────────────────────────────
 class RegisterRequest(BaseModel):
     email: EmailStr
@@ -142,6 +174,30 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    password: str
+
+
+RESET_TOKEN_TTL_SECONDS = 3600
+# 同一個信箱每小時最多寄幾封（重設信、驗證信各自計算），防止拿別人的信箱灌信
+EMAILS_PER_ADDRESS_PER_HOUR = 3
+FORGOT_PASSWORD_MESSAGE = "如果這個 Email 有註冊，重設密碼的信已經寄出，請在 1 小時內點信裡的連結。"
+
+
+def _hash_reset_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _email_quota_exceeded(kind: str, email: str) -> bool:
+    """依信箱計數，與帳號存不存在無關，所以不會洩漏帳號是否存在。"""
+    return is_rate_limited(f"rl:email:{kind}:{email.lower()}", EMAILS_PER_ADDRESS_PER_HOUR, 3600)
 
 
 # ── Endpoints ────────────────────────────────────────────────
@@ -218,6 +274,8 @@ def dev_reset_quota(body: LoginRequest):
 @router.post("/resend-verification")
 def resend_verification(body: LoginRequest):
     """重送驗證信（只需 email，不需密碼正確）"""
+    if _email_quota_exceeded("verify", body.email):
+        raise HTTPException(status_code=429, detail="寄信次數過多，請 1 小時後再試")
     user = users_storage.get_user_by_email(body.email)
     if not user:
         # 不洩漏帳號是否存在，一律回成功
@@ -277,6 +335,37 @@ def logout(request: Request, response: Response):
                 raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="登出失敗，請稍後再試")
     response.delete_cookie(key="token", path="/", samesite="none" if _IS_PRODUCTION else "lax")
     return {"message": "Logged out"}
+
+
+@router.post("/forgot-password")
+def forgot_password(body: ForgotPasswordRequest):
+    """寄重設密碼信。帳號存不存在都回同一句話，避免被拿來探測誰有註冊。"""
+    resp = {"message": FORGOT_PASSWORD_MESSAGE}
+    if _email_quota_exceeded("reset", body.email):
+        return resp
+    user = users_storage.get_user_by_email(body.email)
+    if not user:
+        return resp
+    token = secrets.token_urlsafe(32)
+    users_storage.set_reset_token(user["uuid"], _hash_reset_token(token), time.time() + RESET_TOKEN_TTL_SECONDS)
+    reset_url = f"{FRONTEND_URL}/reset-password?token={token}"
+    _send_password_reset_email(user["email"], reset_url)
+    # Dev mode：與註冊相同，本機方便測試；正式環境 FRONTEND_URL 不是 localhost
+    if "localhost" in FRONTEND_URL:
+        resp = {**resp, "dev_reset_url": reset_url}
+    return resp
+
+
+@router.post("/reset-password")
+def reset_password(body: ResetPasswordRequest):
+    _validate_password(body.password)
+    user = users_storage.reset_password(
+        _hash_reset_token(body.token), _hash_password(body.password), now=time.time()
+    )
+    if not user:
+        raise HTTPException(status_code=400, detail="重設連結無效或已過期，請重新申請")
+    # 不自動登入：既有的登入（可能包含被偷走的）已全部失效，請用新密碼登入
+    return {"message": "密碼已更新，請用新密碼登入。"}
 
 
 @router.get("/me")

@@ -33,6 +33,10 @@ flowchart TD
         A7[(Users JSON Store)]:::store
         A8{{Resend — Email Service}}:::ext
         A9["JWT Cookie — 14 days\n登出時撤銷這張（revoked_tokens.json）"]:::store
+        R1([Forgot Password Page]):::screen
+        R2["POST /api/auth/forgot-password\n不洩漏帳號是否存在；每信箱每小時 3 封"]:::api
+        R3([Reset Password Page]):::screen
+        R4["POST /api/auth/reset-password\n重設碼一次性、1 小時；session_epoch +1"]:::api
 
         A1 -->|email + password| A4
         A4 -->|bcrypt hash + uuid| A7
@@ -44,6 +48,14 @@ flowchart TD
         A2 -->|email + password| A5
         A5 -->|check hash| A7
         A5 --> A9
+        A2 -->|忘記密碼？| R1
+        R1 -->|email| R2
+        R2 -->|存重設碼雜湊| A7
+        R2 -->|reset link| A8
+        A8 -->|email to user| R3
+        R3 -->|token + 新密碼| R4
+        R4 -->|換密碼、既有登入全部失效| A7
+        R4 -->|導回| A2
     end
 
     %% ─────────────────────────────────────────────

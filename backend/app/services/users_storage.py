@@ -11,7 +11,10 @@ Schema:
   "email_verified": false,
   "verification_token": "...",
   "posts_generated": 0,
-  "created_at": "2026-03-10T..."
+  "created_at": "2026-03-10T...",
+  "session_epoch": 0,                 # 重設密碼時 +1，舊的登入憑證全部失效（#641）
+  "reset_token_hash": "...",          # 重設密碼碼的 SHA-256，原文只出現在信裡（#641）
+  "reset_token_expires_at": 1700000000.0
 }
 """
 import json
@@ -142,3 +145,52 @@ def refund_posts(user_uuid: str, count: int) -> None:
             return
         user["posts_generated"] = max(0, user.get("posts_generated", 0) - count)
         save_user(user)
+
+
+# ── 重設密碼（my-first-business#641）─────────────────────────────────────────
+# 重設碼原文只出現在寄出的信裡，這裡只存 SHA-256；一次性、有到期時間。
+
+def set_reset_token(user_uuid: str, token_hash: str, expires_at: float) -> None:
+    """記下新的重設碼；舊的連結隨之失效。"""
+    with _locked(user_uuid):
+        user = get_user_by_uuid(user_uuid)
+        if not user:
+            return
+        user["reset_token_hash"] = token_hash
+        user["reset_token_expires_at"] = float(expires_at)
+        save_user(user)
+
+
+def _find_uuid_by_reset_hash(token_hash: str) -> Optional[str]:
+    _ensure_dir()
+    for p in STORAGE_DIR.glob("*.json"):
+        with open(p, encoding="utf-8") as f:
+            user = json.load(f)
+        if user.get("reset_token_hash") and user["reset_token_hash"] == token_hash:
+            return user["uuid"]
+    return None
+
+
+def reset_password(token_hash: str, new_hashed_password: str, now: float) -> Optional[dict]:
+    """在鎖內核對重設碼並換密碼；碼無效或過期回 None，什麼都不改。
+
+    成功時：清掉重設碼（一次性）、Email 視為已驗證（能收到信就擁有信箱）、
+    session_epoch +1 讓這個帳號所有既有的登入憑證失效。
+    """
+    user_uuid = _find_uuid_by_reset_hash(token_hash)
+    if not user_uuid:
+        return None
+    with _locked(user_uuid):
+        user = get_user_by_uuid(user_uuid)   # 鎖內重讀，同一個碼同時用兩次只有一次成功
+        if not user or user.get("reset_token_hash") != token_hash:
+            return None
+        if (user.get("reset_token_expires_at") or 0) <= now:
+            return None
+        user["hashed_password"] = new_hashed_password
+        user["reset_token_hash"] = None
+        user["reset_token_expires_at"] = None
+        user["email_verified"] = True
+        user["verification_token"] = None
+        user["session_epoch"] = int(user.get("session_epoch", 0)) + 1
+        save_user(user)
+        return user

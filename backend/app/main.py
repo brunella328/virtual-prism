@@ -54,6 +54,8 @@ _PUBLIC_PATHS = {
     "/api/auth/dev/force-verify",
     "/api/auth/dev/reset-quota",
     "/api/auth/logout",
+    "/api/auth/forgot-password",
+    "/api/auth/reset-password",
 }
 
 # ---------------------------------------------------------------------------
@@ -66,6 +68,10 @@ _RATE_LIMITS = {
     # 改這兩個數字前先改 AC；tests/test_rate_limiting.py 把它們釘住。
     "/api/auth/register":                  {"max": 5,  "window": 3600},
     "/api/auth/login":                     {"max": 10, "window": 900},
+    # 會寄信的端點（#641）：另外在端點裡依信箱限制每小時 3 封
+    "/api/auth/forgot-password":           {"max": 5,  "window": 3600},
+    "/api/auth/resend-verification":       {"max": 5,  "window": 3600},
+    "/api/auth/reset-password":            {"max": 10, "window": 900},
 }
 
 from app.services.rate_limiter import backend_name as _rate_limiter_backend, is_rate_limited as _is_rate_limited  # noqa: E402

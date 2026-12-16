@@ -109,6 +109,8 @@ flowchart LR
 
 **登出與憑證撤銷**（#640）— 憑證效期 14 天，每張都有隨機的 `jti`。登出時把這張的 `jti` 記進 `data/revoked_tokens.json`（Volume 上，部署與重啟後仍有效，備份也會包含），到期時間等於憑證的 `exp`，寫入時清掉過期項目；之後這張憑證在所有需要登入的端點都是 401。只撤銷那一台裝置，其他裝置的憑證不受影響。沒有 `jti` 的憑證（#640 之前發的）無法撤銷，一律視為無效。撤銷清單讀不到時回 503、不當作空清單，檔案保留不覆蓋。
 
+**忘記密碼**（#641）— `POST /api/auth/forgot-password` 不管帳號存不存在都回同一句話。帳號存在時產生 32 bytes 的隨機重設碼，使用者檔只存 SHA-256（`reset_token_hash`）與到期時間（1 小時），原文只出現在寄出的信裡；再申請一次會讓舊連結失效。`POST /api/auth/reset-password` 在使用者檔的鎖內核對，重設碼一次性；成功後 Email 視為已驗證，並把 `session_epoch` +1：憑證帶 `ep`，與使用者檔不一致就 401，所以**這個帳號所有既有的登入（包括被偷走的）都會失效**。重設後不自動登入。本機（`FRONTEND_URL` 含 localhost）回應會多一個 `dev_reset_url`，與註冊相同。
+
 `X-Api-Key` 會打包進前端 bundle，等於公開，它只用來擋掉不是我們前端發出的請求，**不是任何人的身分證明**。`ADMIN_API_KEY` 不出現在前端；未設定、或與 `API_SECRET_KEY` 相同時，admin 端點一律回 503。
 
 **一個帳號一個 Persona** — `persona_id` 就是使用者的 uuid。建立 Persona 時後端一律帶入登入者的 uuid，不接受其他值。
@@ -130,7 +132,7 @@ flowchart LR
 
 計數存在記憶體（沒設 `REDIS_URL`），每次部署歸零。新增會花錢的端點時要登記進上限表，`backend/tests/test_cost_limits.py` 會檢查。
 
-還沒登入的端點只能依 IP 計數：`POST /api/auth/register` 每小時 5 次、`POST /api/auth/login` 每 15 分鐘 10 次。「同一個客戶端」以 IP 判定，而請求裡的 header 是客戶端自己可以填的，所以只信任環境變數 `CLIENT_IP_HEADER` 指定、由前面那台代理設定的 header；沒設定時在 Railway 上用 `X-Real-IP`，其他環境只看連線來源位址。`X-Forwarded-For` 不會被讀取，`start.sh` 也用 `--no-proxy-headers` 讓 uvicorn 不去解讀它。服務在代理後面卻沒設對時，所有使用者會共用同一個額度，後端會記一行 warning。
+還沒登入的端點只能依 IP 計數：`POST /api/auth/register` 每小時 5 次、`POST /api/auth/login` 每 15 分鐘 10 次；會寄信的 `POST /api/auth/forgot-password`、`POST /api/auth/resend-verification` 每小時 5 次，`POST /api/auth/reset-password` 每 15 分鐘 10 次。會寄信的兩個端點另外依收件信箱計數，每個信箱每小時最多 3 封（不管帳號存不存在都一樣計數，不會洩漏誰有註冊），防止拿別人的信箱灌信（#641）。「同一個客戶端」以 IP 判定，而請求裡的 header 是客戶端自己可以填的，所以只信任環境變數 `CLIENT_IP_HEADER` 指定、由前面那台代理設定的 header；沒設定時在 Railway 上用 `X-Real-IP`，其他環境只看連線來源位址。`X-Forwarded-For` 不會被讀取，`start.sh` 也用 `--no-proxy-headers` 讓 uvicorn 不去解讀它。服務在代理後面卻沒設對時，所有使用者會共用同一個額度，後端會記一行 warning。
 
 **依賴版本** — 後端依賴釘在 `backend/requirements.txt`，升級前後用 OSV 查漏洞（#633 升級後含間接依賴 0 個已知漏洞）。`anthropic==0.18.0` 與 httpx 0.28 以上不相容（建立 client 時會因 `proxies` 參數失敗），所以 httpx 釘在 0.26；要升 httpx 得先升 anthropic SDK。FastAPI 0.16x 起 `app.routes` 不再攤平子路由，測試要列舉路由請用 `backend/tests/_routes.py`。前端依賴用 `npm audit` 檢查（#637 升級到 Next 16.5.2、postcss 8.5.35 後 0 項）。Next 16 需要 Node 20.9 以上；React 仍是 18。`requirements.txt` 只放程式真的 import 的套件（#638），`tests/test_requirements_in_use.py` 雙向檢查；沒被 import 但執行時需要的（`uvicorn`、`python-multipart`）要寫進測試的例外清單並附原因。基底映像 `python:3.11-slim` 自帶的 pip／setuptools 在 Dockerfile 先升級並釘版本（#639），OSV 檢查範圍是映像內全部套件（含基底自帶），目前 0 項。
 

@@ -40,6 +40,9 @@ class TestAuthRateLimits:
         assert _RATE_LIMITS == {
             "/api/auth/register": {"max": 5, "window": 3600},
             "/api/auth/login": {"max": 10, "window": 900},
+            "/api/auth/forgot-password": {"max": 5, "window": 3600},
+            "/api/auth/resend-verification": {"max": 5, "window": 3600},
+            "/api/auth/reset-password": {"max": 10, "window": 900},
         }, "middleware 只放還沒登入的端點；登入後的端點用 rate_limit_per_user（#624）"
 
     def test_register_allows_five_per_hour(self, client):
