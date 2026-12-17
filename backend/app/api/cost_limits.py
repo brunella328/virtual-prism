@@ -22,6 +22,7 @@ COST_LIMITS: dict[str, tuple[str, list[tuple[int, int]]]] = {
     "chat-image":         ("上傳參考圖", [(10, MINUTE), (60, DAY)]),
     # 不花錢，但要驗密碼：防止拿登入狀態猜密碼（#642）
     "delete-account":     ("刪除帳號", [(5, MINUTE), (10, DAY)]),
+    "change-password":    ("修改密碼", [(5, MINUTE), (10, DAY)]),
 }
 
 _PERIOD = {MINUTE: "每分鐘", DAY: "每天"}

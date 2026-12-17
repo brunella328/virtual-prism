@@ -1,4 +1,6 @@
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
+
+from app.api.uploads import MAX_IMAGES_PER_REQUEST, read_image, read_optional_image
 from typing import List, Optional
 from pydantic import BaseModel
 import logging
@@ -16,11 +18,13 @@ async def analyze_appearance(
     current_user: dict = Depends(cost_limit("analyze-appearance")),
 ):
     """T2: 視覺反推 — 分析上傳圖片，輸出外觀描述 Prompt"""
-    if len(images) > 3:
+    if len(images) > MAX_IMAGES_PER_REQUEST:
         raise HTTPException(400, "最多上傳 3 張圖片")
-    
+    # 先讀完、檢查完才呼叫 Claude（#644）
+    contents = [await read_image(img) for img in images]
+
     try:
-        return await genesis_service.analyze_appearance(images)
+        return await genesis_service.analyze_appearance(contents)
     except Exception as e:
         import anthropic
         # 特殊处理 Claude API Rate Limit
@@ -75,12 +79,14 @@ async def create_persona(
         except json_module.JSONDecodeError:
             raise HTTPException(400, "Invalid JSON format for content_types")
     
+    # 先讀完、檢查完才上傳與呼叫 Claude（#644）
+    content = await read_optional_image(reference_image)
+
     try:
         # 處理參考圖片 — 上傳到 Cloudinary 取得永久公開 URL
         reference_face_url = None
-        if reference_image:
+        if content is not None:
             from app.services.cloudinary_service import upload_face_image
-            content = await reference_image.read()
             content_type = reference_image.content_type or "image/jpeg"
             try:
                 reference_face_url = await upload_face_image(content, content_type)

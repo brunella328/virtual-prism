@@ -10,6 +10,8 @@ import re
 
 import anthropic
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+
+from app.api.uploads import read_image
 from pydantic import BaseModel
 from typing import Optional
 
@@ -29,7 +31,6 @@ router = APIRouter()
 client_anthropic = anthropic.AsyncAnthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
 
 # 參考圖上限：與前端提示一致
-MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
 QUESTION_PROMPT_TEMPLATE = """你是一個專業的寫作教練，擅長幫助社群媒體創作者整理思路、產出真實有共鳴的內容。
 
@@ -343,15 +344,7 @@ async def upload_reference_image(
         raise HTTPException(status_code=404, detail="Session not found")
     _check_session_owner(session, current_user)
 
-    if not (image.content_type or "").lower().startswith("image/"):
-        raise HTTPException(status_code=422, detail="只接受圖片檔案")
-
-    # 只讀到上限 +1 就停，避免被超大檔案塞爆記憶體
-    data = await image.read(MAX_IMAGE_BYTES + 1)
-    if len(data) > MAX_IMAGE_BYTES:
-        raise HTTPException(status_code=413, detail="圖片過大，上限 10 MB")
-    if not data:
-        raise HTTPException(status_code=422, detail="檔案是空的")
+    data = await read_image(image)
 
     # 與 life_stream.py 走同一條上傳路徑，不另寫一套
     from app.services.cloudinary_service import upload_file_bytes

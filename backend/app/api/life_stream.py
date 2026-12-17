@@ -1,4 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+
+from app.api.uploads import read_optional_image
 from pydantic import BaseModel
 from typing import Optional
 import anthropic
@@ -138,14 +140,15 @@ async def generate_post(
     day_count = sum(1 for p in existing if p.get("date") == date)
     if day_count >= 3:
         raise HTTPException(status_code=422, detail=f"{date} 已達每日上限（3 篇）")
+    # 參考圖也是便宜的檢查：大小、類型不對就不預扣（#644）
+    data = await read_optional_image(reference_image)
     # 便宜的檢查都過了，花錢（上傳、Claude、Replicate）之前先預扣 1 篇（#635）
     _reserve_or_403(current_user["uuid"], 1)
     produced = 0
     try:
         ref_url = ""
-        if reference_image:
+        if data is not None:
             from app.services.cloudinary_service import upload_file_bytes
-            data = await reference_image.read()
             ref_url = await upload_file_bytes(data, folder="virtual_prism/refs")
         post = await life_stream_service.generate_single_post(
             persona_id=persona_id,
@@ -284,9 +287,9 @@ async def regenerate(
     if persona_id:
         assert_owns_persona(persona_id, current_user)
     ref_url = ""
-    if reference_image:
+    data = await read_optional_image(reference_image)   # #644
+    if data is not None:
         from app.services.cloudinary_service import upload_file_bytes
-        data = await reference_image.read()
         ref_url = await upload_file_bytes(data, folder="virtual_prism/refs")
     return await life_stream_service.regenerate_content(
         content_id=content_id,

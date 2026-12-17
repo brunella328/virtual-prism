@@ -170,6 +170,28 @@ async def api_key_middleware(request: Request, call_next):
 
 
 # ---------------------------------------------------------------------------
+# 請求大小上限（#644）
+# ---------------------------------------------------------------------------
+# 端點裡讀圖最多只讀 10 MB，但 multipart 解析會先把整包收進暫存檔；超過上限的
+# 請求在這裡依 Content-Length 直接擋下。定義在其他 middleware 之後＝最先執行。
+
+from app.api.uploads import MAX_REQUEST_BYTES  # noqa: E402
+
+
+@app.middleware("http")
+async def request_size_middleware(request: Request, call_next):
+    length = request.headers.get("content-length")
+    if length is not None:
+        try:
+            too_big = int(length) > MAX_REQUEST_BYTES
+        except ValueError:
+            return JSONResponse({"detail": "Content-Length 格式錯誤"}, status_code=400)
+        if too_big:
+            return JSONResponse({"detail": "請求過大，每張圖上限 10 MB、一次最多 3 張"}, status_code=413)
+    return await call_next(request)
+
+
+# ---------------------------------------------------------------------------
 # CORS
 # ---------------------------------------------------------------------------
 

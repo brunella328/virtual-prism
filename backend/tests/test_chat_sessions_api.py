@@ -759,7 +759,7 @@ class TestUploadReferenceImage:
         assert _reload(session.id).image_url is None
 
     def test_rejects_oversized_files(self, as_logged_in_user, tmp_sessions, monkeypatch):
-        import app.api.chat_sessions as mod
+        import app.api.uploads as mod   # 上限在共用的上傳模組（#644）
         monkeypatch.setattr(mod, "MAX_IMAGE_BYTES", 16)
         session = _store()
 
@@ -773,7 +773,7 @@ class TestUploadReferenceImage:
         mock.assert_not_awaited()
 
     def test_accepts_a_file_exactly_at_the_limit(self, as_logged_in_user, tmp_sessions, monkeypatch):
-        import app.api.chat_sessions as mod
+        import app.api.uploads as mod   # 上限在共用的上傳模組（#644）
         monkeypatch.setattr(mod, "MAX_IMAGE_BYTES", 16)
         session = _store()
 

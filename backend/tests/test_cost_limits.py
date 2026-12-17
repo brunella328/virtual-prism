@@ -33,6 +33,7 @@ PAID_ROUTES = {
     ("POST", "/chat-sessions/{session_id}/synthesize", "chat_sessions"): "synthesize",
     ("POST", "/chat-sessions/{session_id}/image", "chat_sessions"): "chat-image",
     ("POST", "/delete-account", "account"): "delete-account",
+    ("POST", "/change-password", "account"): "change-password",
 }
 
 
@@ -69,7 +70,7 @@ def test_every_limit_in_the_table_is_used():
 
 
 def test_every_new_paid_action_has_a_daily_ceiling():
-    for name in ("regenerate", "create-persona", "confirm-persona", "create-chat", "synthesize", "chat-image", "delete-account"):
+    for name in ("regenerate", "create-persona", "confirm-persona", "create-chat", "synthesize", "chat-image", "delete-account", "change-password"):
         windows = dict((w, n) for n, w in cl.COST_LIMITS[name][1])
         assert cl.MINUTE in windows and cl.DAY in windows, name
 

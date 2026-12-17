@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useUser } from '@/contexts/UserContext'
 import Navbar from '@/components/Navbar'
 import DeleteAccountSection from '@/components/DeleteAccountSection'
+import ChangePasswordSection from '@/components/ChangePasswordSection'
 import { apiHeaders } from '@/lib/api'
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
@@ -133,6 +134,8 @@ export default function SettingsPage() {
                 <span className="text-xs text-gray-400 font-mono">{userId}</span>
               </div>
             </section>
+
+            <ChangePasswordSection />
 
             <button
               onClick={handleLogout}

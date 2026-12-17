@@ -113,11 +113,15 @@ flowchart LR
 
 **刪除帳號**（#642）— 設定頁 → `POST /api/auth/delete-account`，要登入且再輸入一次密碼（被偷走的 cookie 不能直接刪帳號），依使用者限流防猜密碼。刪除帳號、Persona、排程、聊天 session（`user_id` 或 `persona_id` 是這個 uuid），以及這些 JSON 裡出現的、屬於我們 cloud 的 Cloudinary 圖片（`app/services/account_deletion.py`）。帳號檔最後才刪，中途失敗時可以用同一組帳密重試；圖片在本機資料刪完後盡力刪除，失敗只記 log、不擋刪除。刪除後舊憑證都 401，同一個 Email 可以重新註冊（新的 uuid）。備份不改寫：刪除的資料最遲在備份輪替後消失（每 6 小時一份、保留 7 份，約 42 小時）。沒存進任何 JSON 的上傳圖（例如 onboarding 分析到一半就離開）無法追蹤，不會被刪。
 
+**修改密碼**（#646）— 設定頁 → `POST /api/auth/change-password`，要登入且輸入目前的密碼，依使用者限流防猜密碼。新密碼規則與註冊相同、不能與目前相同；這些便宜的檢查在 bcrypt 之前做。寫入時在使用者檔的鎖內確認密碼 hash 沒被同時改過（否則 409），成功後 `session_epoch` +1 讓其他裝置全部登出，這個請求換一張新 cookie 讓本裝置維持登入，並清掉登入失敗鎖。
+
 `X-Api-Key` 會打包進前端 bundle，等於公開，它只用來擋掉不是我們前端發出的請求，**不是任何人的身分證明**。`ADMIN_API_KEY` 不出現在前端；未設定、或與 `API_SECRET_KEY` 相同時，admin 端點一律回 503。
+
+**上傳圖片**（#644）— 所有上傳點（外觀分析、建立 Persona、單篇生成、重繪、聊天參考圖）共用 `app/api/uploads.py`：只收 `image/*`、每張最多 10 MB、空檔拒絕，最多只讀上限 +1 bytes 進記憶體；超過回 413、類型或空檔回 422，都在預扣額度、上傳 Cloudinary、呼叫 Claude 之前擋下。multipart 解析會先把整包收進暫存檔，所以 `main.py` 另外依 `Content-Length` 擋掉超過 31 MB（3 張 × 10 MB 加表單欄位）的請求；這個 413 仍帶 CORS header，前端讀得到原因。
 
 **一個帳號一個 Persona** — `persona_id` 就是使用者的 uuid。建立 Persona 時後端一律帶入登入者的 uuid，不接受其他值。
 
-**開發工具** — `POST /api/image/generate`、`POST /api/image/retest`、`POST /api/poc/model-comparison` 會花生圖費用又沒有額度限制，需要登入，且 `ENV=production` 時回 404。
+**開發工具** — `POST /api/image/generate`、`POST /api/image/retest`、`POST /api/poc/model-comparison` 會花生圖費用又沒有額度限制，需要登入，且 `ENV=production` 時回 404。前端不放開發用的頁面（#645 移除了 `/debug`、`/poc/model-comparison`），`frontend/app/no-dev-pages.test.ts` 守門；開發工具端點用 HTTP 直接呼叫。
 
 **頻率限制** — 分兩種，超過都回 429 並帶 `Retry-After`。登入後會花錢（Claude、Replicate、Cloudinary）的端點依使用者計數，在登入與擁有者檢查之後才算，未登入的請求不占任何人的額度。上限全部登記在 `backend/app/api/cost_limits.py`，由 `backend/app/api/deps.py` 的 `cost_limit` 套用；一個動作可以同時有每分鐘與每天的上限，先檢查短的，被擋下的請求不占長的次數。429 的 `detail` 寫明動作、上限與還要等多久，`Retry-After` 是實際要等的秒數（#634）：
 
@@ -132,6 +136,7 @@ flowchart LR
 | `POST /api/chat-sessions/:session_id/synthesize` | 3 | 30 |
 | `POST /api/chat-sessions/:session_id/image` | 10 | 60 |
 | `POST /api/auth/delete-account`（不花錢，防猜密碼） | 5 | 10 |
+| `POST /api/auth/change-password`（不花錢，防猜密碼） | 5 | 10 |
 
 計數存在記憶體（沒設 `REDIS_URL`），每次部署歸零。新增會花錢的端點時要登記進上限表，`backend/tests/test_cost_limits.py` 會檢查。
 

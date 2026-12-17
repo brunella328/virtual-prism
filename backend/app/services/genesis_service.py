@@ -110,11 +110,11 @@ async def create_persona(description: str, persona_id: Optional[str] = None, con
         "persona": persona_card
     }
 
-async def analyze_appearance(images, image_urls: Optional[list] = None) -> dict:
+async def analyze_appearance(images: list, image_urls: Optional[list] = None) -> dict:
     """T2: 圖片 → 外觀描述（Claude Vision）
     
     Args:
-        images: 上傳的圖片檔案列表
+        images: 圖片內容（bytes）列表；大小與類型由 API 層的 app.api.uploads 檢查過
         image_urls: （可選）對應的圖片 URL 列表，若提供則保存第一張為 reference_face_url
     
     Returns:
@@ -124,8 +124,7 @@ async def analyze_appearance(images, image_urls: Optional[list] = None) -> dict:
         }
     """
     image_contents = []
-    for img in images:
-        content = await img.read()
+    for content in images:
         # 压缩图片减少 token 消耗（最大 1024px，质量 80%）
         compressed, mime_type = compress_image(content, max_size=1024, quality=80)
         b64 = base64.b64encode(compressed).decode()

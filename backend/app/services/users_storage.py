@@ -196,6 +196,22 @@ def reset_password(token_hash: str, new_hashed_password: str, now: float) -> Opt
         return user
 
 
+def change_password(user_uuid: str, expected_old_hash: str, new_hashed_password: str) -> Optional[dict]:
+    """登入後改密碼（#646）。在鎖內重讀：密碼 hash 已經不是 expected_old_hash
+    （同時有另一個請求先改了）就回 None、什麼都不改。
+
+    成功時 session_epoch +1，這個帳號所有既有的登入憑證失效。
+    """
+    with _locked(user_uuid):
+        user = get_user_by_uuid(user_uuid)
+        if not user or user.get("hashed_password") != expected_old_hash:
+            return None
+        user["hashed_password"] = new_hashed_password
+        user["session_epoch"] = int(user.get("session_epoch", 0)) + 1
+        save_user(user)
+        return user
+
+
 def delete_user(user_uuid: str) -> bool:
     """刪除帳號檔（#642）。之後這個帳號的所有登入憑證都會因找不到使用者而 401。"""
     with _locked(user_uuid):
