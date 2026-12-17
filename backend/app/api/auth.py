@@ -24,7 +24,7 @@ import jwt  # PyJWT（#633：python-jose 已無人維護，且有無修正版的
 from pydantic import BaseModel, EmailStr
 
 from app.services import token_revocation, users_storage
-from app.services.rate_limiter import is_rate_limited
+from app.services.rate_limiter import clear as clear_rate_limit, is_rate_limited, retry_after
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -60,6 +60,22 @@ def _hash_password(password: str) -> str:
 
 def _verify_password(plain: str, hashed: str) -> bool:
     return bcrypt.checkpw(plain.encode(), hashed.encode())
+
+
+# 不存在的 Email 也比對一次，回應時間才不會洩漏帳號是否存在（#643）。
+# 與真的密碼 hash 用同樣的 cost。
+_DUMMY_PASSWORD_HASH = bcrypt.hashpw(secrets.token_bytes(16), bcrypt.gensalt()).decode()
+
+# 依 Email 限制登入失敗（#643）：IP 限流擋不住換很多 IP 猜同一個帳號。
+# 每次嘗試先記一筆、密碼正確就清掉，所以留下的都是失敗；同時進來的請求也不會一起溜過。
+# 不存在的 Email 一樣計數，被鎖的反應與真的帳號相同。
+LOGIN_FAILURES_PER_EMAIL = 10
+LOGIN_FAILURE_WINDOW_SECONDS = 900
+LOGIN_LOCKED_MESSAGE = "這個帳號登入失敗次數過多，已暫時鎖住。請 15 分鐘後再試，或用「忘記密碼」重設密碼後立刻登入。"
+
+
+def _login_failure_key(email: str) -> str:
+    return f"rl:login-fail:{email.strip().lower()}"
 
 
 def _create_token(user_uuid: str) -> str:
@@ -306,9 +322,19 @@ def verify_email(token: str, response: Response):
 
 @router.post("/login")
 def login(body: LoginRequest, response: Response):
+    key = _login_failure_key(body.email)
+    if is_rate_limited(key, LOGIN_FAILURES_PER_EMAIL, LOGIN_FAILURE_WINDOW_SECONDS):
+        # 鎖住時不比對密碼：正確的也擋，否則鎖了等於沒鎖
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=LOGIN_LOCKED_MESSAGE,
+            headers={"Retry-After": str(retry_after(key, LOGIN_FAILURE_WINDOW_SECONDS))},
+        )
     user = users_storage.get_user_by_email(body.email)
-    if not user or not _verify_password(body.password, user["hashed_password"]):
+    hashed = user["hashed_password"] if user else _DUMMY_PASSWORD_HASH
+    if not _verify_password(body.password, hashed) or not user:
         raise HTTPException(status_code=401, detail="Email 或密碼錯誤")
+    clear_rate_limit(key)
     if not user.get("email_verified", False):
         raise HTTPException(status_code=403, detail="請先驗證 Email，再回來登入。驗證信已寄至你的信箱。")
 
@@ -364,6 +390,8 @@ def reset_password(body: ResetPasswordRequest):
     )
     if not user:
         raise HTTPException(status_code=400, detail="重設連結無效或已過期，請重新申請")
+    # 能收到重設信的就是本人：解除登入鎖，讓被惡意鎖住的人立刻能用新密碼登入（#643）
+    clear_rate_limit(_login_failure_key(user["email"]))
     # 不自動登入：既有的登入（可能包含被偷走的）已全部失效，請用新密碼登入
     return {"message": "密碼已更新，請用新密碼登入。"}
 

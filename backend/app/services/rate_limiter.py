@@ -1,13 +1,15 @@
 """
 Rate limiter 的計數儲存：Redis（有設 REDIS_URL 時）或單一 process 的記憶體。
 
-兩種用法：
+三種用法：
   - app/main.py 的 middleware：依客戶端 IP 計數（註冊、登入，還沒登入所以只能看 IP）
   - app/api/deps.py 的 cost_limit：登入之後依使用者 uuid 計數（上限表在 app/api/cost_limits.py）
+  - app/api/auth.py 的登入：依 Email 計數，每次嘗試先記一筆、成功就 clear，所以留下的都是失敗（#643）
 """
 import logging
 import math
 import os
+import threading
 import time
 import uuid as _uuid
 from collections import defaultdict
@@ -31,6 +33,8 @@ else:
 
 # In-memory fallback store (single-process only)
 _rate_store: dict = defaultdict(list)
+# 同步端點跑在 threadpool：檢查與記錄要一起做，否則同時進來的請求都會在記錄前通過檢查
+_memory_lock = threading.Lock()
 
 
 def is_rate_limited(key: str, max_req: int, window: int) -> bool:
@@ -51,7 +55,7 @@ def is_rate_limited(key: str, max_req: int, window: int) -> bool:
         _redis.zadd(key, {str(_uuid.uuid4()): now})
         _redis.expire(key, window + 1)
         return False
-    else:
+    with _memory_lock:
         now = time.monotonic()
         _rate_store[key] = [t for t in _rate_store[key] if now - t < window]
         if len(_rate_store[key]) >= max_req:
@@ -73,6 +77,15 @@ def retry_after(key: str, window: int) -> int:
             return 1
         remaining = window - (time.monotonic() - min(entries))
     return max(1, math.ceil(remaining))
+
+def clear(key: str) -> None:
+    """清掉一個 key 的所有紀錄。"""
+    if _redis is not None:
+        _redis.delete(key)
+        return
+    with _memory_lock:
+        _rate_store.pop(key, None)
+
 
 def backend_name() -> str:
     return "redis" if _redis is not None else "memory"

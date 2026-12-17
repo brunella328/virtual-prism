@@ -10,7 +10,7 @@ flowchart TD
     A2([Login Page]):::screen
     A3([Verify Email Page]):::screen
     A4[POST /api/auth/register]:::api
-    A5[POST /api/auth/login]:::api
+    A5["POST /api/auth/login\n同一個 Email 15 分鐘失敗 10 次 → 暫時鎖住"]:::api
     A6[GET  /api/auth/verify-email]:::api
     A7[(Users JSON Store)]:::store
     A8{{Resend — Email Service}}:::ext
