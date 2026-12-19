@@ -6,7 +6,6 @@
 """
 import json
 import os
-import uuid
 
 import pytest
 
@@ -124,6 +123,7 @@ def test_interrupted_write_keeps_the_old_file(dirs, store, fail_at, monkeypatch)
     with pytest.raises(OSError):
         second()
     assert path(dirs).read_text(encoding="utf-8") == before_text
+    assert read() == before, "讀取函式也還讀得到舊值"
     assert _tmp_leftovers(dirs) == []
 
 

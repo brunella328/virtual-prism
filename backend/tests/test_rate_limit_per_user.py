@@ -118,7 +118,8 @@ class TestGenerateSchedule:
 
     def test_users_are_counted_separately(self, fake_schedule):
         login_as(ALICE)
-        generate(ALICE["uuid"]); generate(ALICE["uuid"])
+        generate(ALICE["uuid"])
+        generate(ALICE["uuid"])
         assert generate(ALICE["uuid"]).status_code == 429
         login_as(BOB)
         assert generate(BOB["uuid"]).status_code == 200

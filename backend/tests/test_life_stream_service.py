@@ -157,7 +157,9 @@ async def test_schedule_prompt_and_user_message_agree_on_day_count():
     # user message 的後半是人設 JSON，只看指令那一行
     instruction = kwargs["messages"][0]["content"].split("\n", 1)[0]
 
-    day_counts = lambda text: set(re.findall(r"(\d+)\s*天", text))
+    def day_counts(text):
+        return set(re.findall(r"(\d+)\s*天", text))
+
     assert day_counts(instruction) == {str(SCHEDULE_DAYS)}
     assert day_counts(system_prompt) == {str(SCHEDULE_DAYS)}
     assert system_prompt is life_stream_service.SCHEDULE_PROMPT

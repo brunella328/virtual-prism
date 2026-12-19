@@ -4,7 +4,6 @@ Uses a temporary directory — no external services needed.
 """
 import pytest
 import json
-from pathlib import Path
 
 
 @pytest.fixture

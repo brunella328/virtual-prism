@@ -2,7 +2,7 @@ import json
 import os
 import anthropic
 from dotenv import load_dotenv
-from app.models.persona import AppearanceFeatures, PersonaCard, PersonaResponse
+from app.models.persona import AppearanceFeatures, PersonaCard
 import uuid
 import base64
 from typing import Optional
@@ -164,7 +164,7 @@ async def analyze_appearance(images: list, image_urls: Optional[list] = None) ->
                 messages=[{"role": "user", "content": claude_content}]
             )
             break  # 成功则跳出
-        except anthropic.RateLimitError as e:
+        except anthropic.RateLimitError:
             if attempt < max_retries - 1:
                 # 增加等待时间：20/40/60 秒
                 wait_time = (attempt + 1) * 20

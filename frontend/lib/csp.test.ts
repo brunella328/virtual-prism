@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const { buildCsp, buildSecurityHeaders } = require('./csp.js')
 
 const API = 'https://api.example.test'
@@ -110,7 +110,7 @@ describe('buildSecurityHeaders', () => {
 
 describe('next.config.js', () => {
   it('把安全標頭套用在所有路徑上', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const cfg = require('../next.config.js')
     const rules = await cfg.headers()
 
@@ -124,7 +124,7 @@ describe('next.config.js', () => {
   })
 
   it('只匯出設定物件——附加匯出會讓 Next 發出 Unrecognized key 警告', () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const cfg = require('../next.config.js')
     expect(Object.keys(cfg)).toEqual(['headers'])
   })

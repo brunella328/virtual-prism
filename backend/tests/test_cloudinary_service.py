@@ -94,7 +94,6 @@ class TestUploadFromUrl:
         monkeypatch.setenv("CLOUDINARY_API_KEY", "")
         monkeypatch.setenv("CLOUDINARY_API_SECRET", "")
         # Re-import to pick up empty env vars
-        import importlib
         import app.services.cloudinary_service as cs
         monkeypatch.setattr(cs, "CLOUDINARY_CLOUD_NAME", "")
         monkeypatch.setattr(cs, "CLOUDINARY_API_KEY", "")

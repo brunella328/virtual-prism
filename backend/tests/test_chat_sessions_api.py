@@ -975,7 +975,6 @@ class TestSynthesizeRetry:
 
     def test_end_to_end_failure_then_retry_succeeds(self, as_logged_in_user, tmp_sessions):
         """之前：失敗 → 重試 409 → 卡住。"""
-        from app.api.chat_sessions import _do_synthesize
         session = _store()
         started = []
 

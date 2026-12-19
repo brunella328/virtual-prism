@@ -76,7 +76,9 @@ function DashboardInner() {
     const first = schedule
       .filter(s => s.status === 'scheduled')
       .sort((a, b) => (a.scheduled_at || a.date).localeCompare(b.scheduled_at || b.date))[0]
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 只在使用者切換篩選時跳月份
     if (first) setCalendarFocusDate(first.date)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在切換篩選時跳；排程更新時不跳
   }, [statusFilter])
 
   // Keep selectedPost in sync with schedule updates
@@ -91,6 +93,46 @@ function DashboardInner() {
   }, [isAuthenticated, isLoading, router])
 
   // Load schedule + persona — if empty, generate today's post only
+  // Generate single post for today (first-load only)
+  const generateTodayPost = async () => {
+    if (!userId) { setLoading(false); return }
+    setLoading(true)
+    const today = new Date().toISOString().slice(0, 10)
+    try {
+      const fd = new FormData()
+      fd.append('date', today)
+      fd.append('appearance_prompt', appearancePrompt || '')
+      const res = await fetch(`${API}/api/life-stream/generate-post/${userId}`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: apiHeaders(),
+        body: fd,
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.detail || `HTTP ${res.status}`)
+      }
+      const post = await res.json()
+      setSchedule([post])
+      storage.setSchedule([post])
+      addToast('今日貼文已生成 ✓', 'success')
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      if (msg.includes('已達生成上限')) {
+        addToast(msg, 'info')
+      } else if (msg.includes('人設') || msg.includes('persona') || msg.includes('400')) {
+        // 無人設 → 導去 onboarding
+        router.replace('/onboarding')
+        return
+      } else {
+        addToast(`生成失敗：${msg}`, 'error')
+      }
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Add post for a specific date (from calendar click)
   useEffect(() => {
     if (!userId) return
 
@@ -134,48 +176,9 @@ function DashboardInner() {
         }
         generateTodayPost()
       })
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 首次載入只跑一次；router、searchParams、generateTodayPost 每次 render 都是新的
   }, [userId, appearancePrompt])
 
-  // Generate single post for today (first-load only)
-  const generateTodayPost = async () => {
-    if (!userId) { setLoading(false); return }
-    setLoading(true)
-    const today = new Date().toISOString().slice(0, 10)
-    try {
-      const fd = new FormData()
-      fd.append('date', today)
-      fd.append('appearance_prompt', appearancePrompt || '')
-      const res = await fetch(`${API}/api/life-stream/generate-post/${userId}`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: apiHeaders(),
-        body: fd,
-      })
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}))
-        throw new Error(err.detail || `HTTP ${res.status}`)
-      }
-      const post = await res.json()
-      setSchedule([post])
-      storage.setSchedule([post])
-      addToast('今日貼文已生成 ✓', 'success')
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      if (msg.includes('已達生成上限')) {
-        addToast(msg, 'info')
-      } else if (msg.includes('人設') || msg.includes('persona') || msg.includes('400')) {
-        // 無人設 → 導去 onboarding
-        router.replace('/onboarding')
-        return
-      } else {
-        addToast(`生成失敗：${msg}`, 'error')
-      }
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  // Add post for a specific date (from calendar click)
   const handleAddPost = async (hint: string, refImage: File | null, contentType: string | null) => {
     if (!addPostDate || !userId) return
     setAddPostLoading(true)

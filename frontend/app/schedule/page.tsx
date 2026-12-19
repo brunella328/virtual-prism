@@ -47,6 +47,7 @@ export default function SchedulePage() {
       })
       .catch(() => addToast('載入排程失敗', 'error'))
       .finally(() => setLoading(false))
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- addToast 每次 render 都是新的，放進來會重複載入
   }, [isAuthenticated, isLoading, userId, router])
 
   const handleCancel = async (post: ScheduledPost) => {

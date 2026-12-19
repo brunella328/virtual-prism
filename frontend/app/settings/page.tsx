@@ -36,6 +36,7 @@ export default function SettingsPage() {
   // 切到聊天發文風格 Tab 時載入現有設定
   useEffect(() => {
     if (!userId || activeTab !== 'chat-style') return
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 切到這個分頁才載入，載入中狀態跟著請求開始
     setLoadingStyle(true)
     fetch(`${API}/api/genesis/persona/${userId}`, {
       credentials: 'include',

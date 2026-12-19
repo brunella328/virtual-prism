@@ -13,7 +13,6 @@ Exit codes:
     0 — success
     1 — error
 """
-import os
 import sys
 from pathlib import Path
 

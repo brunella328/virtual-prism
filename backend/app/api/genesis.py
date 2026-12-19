@@ -4,9 +4,8 @@ from app.api.uploads import MAX_IMAGES_PER_REQUEST, read_image, read_optional_im
 from typing import List, Optional
 from pydantic import BaseModel
 import logging
-from app.models.persona import PersonaCreate, PersonaCard, PersonaResponse
+from app.models.persona import PersonaCard
 from app.services import genesis_service
-from app.api.auth import get_current_user
 from app.api.deps import assert_owns_persona, require_persona_owner, cost_limit
 
 router = APIRouter()

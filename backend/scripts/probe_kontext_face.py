@@ -116,7 +116,7 @@ async def run():
 
     print("🔬 flux-kontext-max 人臉一致性測試")
     print(f"📸 3 個場景：{[s for s, _ in SCENES]}")
-    print(f"🎯 策略：input_image = 參考臉照，prompt = 場景描述")
+    print("🎯 策略：input_image = 參考臉照，prompt = 場景描述")
     print(f"💰 會生成 {len(SCENES)} 張圖，產生 Replicate 費用")
     print("   實際單價請查 https://replicate.com/black-forest-labs/flux-kontext-max")
     print()
@@ -126,7 +126,7 @@ async def run():
         r = await run_scene(scene_name, prompt, output_dir)
         results.append(r)
         if i < len(SCENES) - 1:
-            print(f"  ⏱ 等 10s 避免 rate limit...")
+            print("  ⏱ 等 10s 避免 rate limit...")
             await asyncio.sleep(10)
 
     summary = {

@@ -39,6 +39,7 @@ export default function PublishPage() {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     tomorrow.setSeconds(0, 0);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 「明天」依瀏覽器時間，放在 render 會與伺服器預渲染不一致
     setScheduledAt(toDatetimeLocalValue(tomorrow));
   }, []);
 

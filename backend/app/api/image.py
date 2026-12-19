@@ -2,7 +2,6 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from typing import Optional
 from app.services import comfyui_service
 from app.services.ai_detector_service import detect_ai_image
 from app.api.deps import require_dev_tools

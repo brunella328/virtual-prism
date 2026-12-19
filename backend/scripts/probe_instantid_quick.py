@@ -147,8 +147,8 @@ async def run():
     output_dir = f"test_results/instantid_quick_{timestamp}"
     os.makedirs(output_dir, exist_ok=True)
 
-    print(f"🔬 InstantID 快速測試（修正版，使用 REALISM_V7_CASUAL）")
-    print(f"📸 場景：咖啡廳")
+    print("🔬 InstantID 快速測試（修正版，使用 REALISM_V7_CASUAL）")
+    print("📸 場景：咖啡廳")
     print(f"🎯 params：{PARAMS_TO_TEST}（共 {len(PARAMS_TO_TEST)} 張，~$0.11）")
     print()
 

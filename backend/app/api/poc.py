@@ -11,8 +11,9 @@ import os
 import time
 from typing import Optional, List
 
-logger = logging.getLogger(__name__)
 from app.api.deps import require_dev_tools
+
+logger = logging.getLogger(__name__)
 
 # 模型比較是開發工具：production 不開放（見 deps.require_dev_tools）
 router = APIRouter(prefix="/poc", tags=["POC"], dependencies=[Depends(require_dev_tools)])

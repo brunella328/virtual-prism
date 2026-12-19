@@ -1,0 +1,14 @@
+# Lint 規則（my-first-business#647）
+# 明確列出規則：ruff 升級時預設規則會變，CI 不該因此突然變紅。
+# 先只開抓 bug 的規則：pyflakes（未定義名稱、沒用到的 import／變數…）與
+# pycodestyle 的語法、陳述式錯誤。
+target-version = "py311"
+extend-exclude = ["data", "backups"]
+
+[lint]
+select = ["F", "E4", "E7", "E9"]
+
+[lint.per-file-ignores]
+# 要先 load_dotenv() 再 import 會讀環境變數的模組
+"app/main.py" = ["E402"]
+"scripts/*.py" = ["E402"]

@@ -3,7 +3,7 @@ Tests for Persona models, specifically content_types field validation.
 """
 import pytest
 from pydantic import ValidationError
-from app.models.persona import PersonaCard, AppearanceFeatures
+from app.models.persona import PersonaCard
 
 
 class TestPersonaCardContentTypes:

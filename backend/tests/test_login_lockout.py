@@ -116,8 +116,10 @@ def test_simultaneous_guesses_cannot_slip_past_the_limit():
 
     with patch.object(auth, "_verify_password", side_effect=slow_verify):
         threads = [threading.Thread(target=attempt) for _ in range(30)]
-        for t in threads: t.start()
-        for t in threads: t.join(timeout=10)
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=10)
     assert len(checked) == LIMIT
 
 

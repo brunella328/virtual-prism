@@ -1,7 +1,6 @@
 import json
 import logging
 import re
-import os
 import time
 from datetime import datetime
 from pathlib import Path
@@ -23,7 +22,7 @@ def _ensure_dir():
 
 def _validate_session_id(session_id: str) -> None:
     if not _UUID_RE.match(session_id):
-        raise ValueError(f"Invalid session_id format")
+        raise ValueError("Invalid session_id format")
 
 
 def save_session(session: ChatSession) -> None:

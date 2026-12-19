@@ -1,0 +1,65 @@
+name: Security
+
+# 套件漏洞掃描（my-first-business#647）
+# 每次 push／PR 跑；另外每週跑一次：新漏洞公開時，不必等有人 push 才發現。
+# 失敗不會擋部署（Railway、Vercel 與 CI 無關），但 run 會紅、GitHub 會通知。
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 1 * * 1'   # 每週一 01:00 UTC（台北 09:00）
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend — pip-audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      # 版本與 requirements-dev.txt 一致
+      - name: Install pip-audit
+        run: pip install "$(grep -E '^pip-audit==' requirements-dev.txt)"
+
+      - name: Audit runtime dependencies
+        run: pip-audit -r requirements.txt --progress-spinner off
+
+      # 正式映像另外釘了 pip／setuptools（#639），一起掃
+      - name: Audit build tools pinned in the Dockerfile
+        run: |
+          grep -oE '(pip|setuptools)==[0-9.]+' Dockerfile > "$RUNNER_TEMP/build-tools.txt"
+          test "$(wc -l < "$RUNNER_TEMP/build-tools.txt")" -eq 2
+          pip-audit -r "$RUNNER_TEMP/build-tools.txt" --progress-spinner off
+
+  frontend:
+    name: Frontend — npm audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+
+      # 依 package-lock.json 掃，含建置工具；任何等級的漏洞都算失敗
+      - name: Audit
+        run: npm audit --audit-level=low

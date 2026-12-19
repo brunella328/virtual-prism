@@ -39,7 +39,7 @@ export default function NewChatPostPage() {
           setPersonas([persona])
           setSelectedPersonaId(userId)
         }
-      } catch (_e) {
+      } catch {
         // 尚未建立人設，仍允許使用 userId 送出
         setPersonas([])
         setSelectedPersonaId(userId)
@@ -67,8 +67,8 @@ export default function NewChatPostPage() {
       })
       setSessionId(data.session_id)
       setQuestions(data.questions || [])
-    } catch (e: any) {
-      setError(e?.message || '發生錯誤，請稍後再試')
+    } catch (e: unknown) {
+      setError((e instanceof Error && e.message) || '發生錯誤，請稍後再試')
     } finally {
       setSubmitting(false)
     }

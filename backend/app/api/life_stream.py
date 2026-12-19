@@ -6,7 +6,6 @@ from typing import Optional
 import anthropic
 import logging
 from app.services import life_stream_service, users_storage
-from app.api.auth import get_current_user
 from app.api.deps import assert_owns_persona, require_persona_owner, cost_limit
 
 router = APIRouter()

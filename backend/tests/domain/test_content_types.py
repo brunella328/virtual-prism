@@ -10,7 +10,7 @@ Domain Tests — Content Types Feature
 import pytest
 import uuid
 from unittest.mock import AsyncMock, patch, MagicMock
-from app.models.persona import PersonaCard, ExamplePost
+from app.models.persona import PersonaCard
 from app.services import genesis_service
 from app.services import life_stream_service
 
@@ -111,7 +111,7 @@ class TestExamplePostGeneration:
 
         with patch('app.services.genesis_service.client_anthropic') as mock_client, \
              patch('app.services.comfyui_service.generate_image', new_callable=AsyncMock) as mock_gen_image, \
-             patch('app.services.comfyui_service.build_realism_prompt', return_value="mocked full prompt") as mock_build, \
+             patch('app.services.comfyui_service.build_realism_prompt', return_value="mocked full prompt"), \
              patch('app.services.cloudinary_service.upload_from_url', new_callable=AsyncMock) as mock_upload:
 
             # 模拟 Claude 生成文案
@@ -153,7 +153,7 @@ class TestExamplePostGeneration:
                 content=[MagicMock(text='{"scene":"教室","caption":"今天教大家...","scene_prompt":"classroom","hashtags":["#学习"]}')]
             ))
 
-            result = await genesis_service.generate_example_post(persona)
+            await genesis_service.generate_example_post(persona)
 
             # 检查 LLM 调用的 system prompt 是否包含 educational 的描述
             call_args = mock_client.messages.create.call_args
@@ -321,7 +321,6 @@ class TestContentTypeEndToEndFlow:
     async def test_full_persona_creation_to_post_generation_flow(self):
         """完整流程：建立 Persona（含 content_types）→ 产出范例 → 发文"""
         from app.services.persona_storage import save_persona, delete_persona
-        from datetime import datetime
 
         persona_id = str(uuid.uuid4())
 

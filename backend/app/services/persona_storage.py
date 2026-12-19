@@ -7,7 +7,6 @@ Persona Storage Service
 import json
 from app.services.atomic_file import atomic_write_json
 import re
-import os
 from typing import List, Optional
 from pathlib import Path
 from app.models.persona import PersonaCard

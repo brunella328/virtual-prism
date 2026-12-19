@@ -11,7 +11,6 @@ import os
 import sys
 from datetime import datetime
 
-import httpx
 
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 
@@ -140,11 +139,11 @@ async def run():
 
     print()
     print("=" * 50)
-    print(f"📊 批次回測結果")
+    print("📊 批次回測結果")
     print(f"   通過 / 有效 / 總計：{len(passed)} / {len(valid)} / {len(results)}")
     print(f"   通過率：{pass_rate:.1f}%  （AC 目標 ≥ 50%）")
     print(f"   AC 達成：{'✅ YES' if summary['ac_met'] else '❌ NO'}")
-    print(f"   注意：Hive score = -1.0 表示未設定 HIVE_API_KEY，不計入通過率")
+    print("   注意：Hive score = -1.0 表示未設定 HIVE_API_KEY，不計入通過率")
     print(f"\n📁 {output_dir}/summary.json")
     return summary
 

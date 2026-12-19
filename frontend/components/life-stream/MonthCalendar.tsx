@@ -86,6 +86,7 @@ export default function MonthCalendar({ schedule, onAddPost, onSelectPost, focus
   useEffect(() => {
     if (!focusDate) return
     const d = new Date(focusDate + 'T00:00:00')
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 外部指定要看的日期時才跳月份，之後使用者仍可自己換月
     setViewYear(d.getFullYear())
     setViewMonth(d.getMonth())
   }, [focusDate])

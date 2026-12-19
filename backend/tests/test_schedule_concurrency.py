@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.services import schedule_storage as ss
+from app.services import atomic_file, schedule_storage as ss
 
 PID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 
@@ -148,7 +148,7 @@ def test_interrupted_write_leaves_the_old_file_intact(storage, monkeypatch, fail
     def crash(*args, **kwargs):
         raise OSError("disk went away")
 
-    monkeypatch.setattr(ss.os, fail_at, crash)
+    monkeypatch.setattr(atomic_file.os, fail_at, crash)   # 寫檔在 atomic_file 裡
     with pytest.raises(OSError):
         ss.append_posts(PID, [{"post_id": "c"}])
     monkeypatch.undo()

@@ -50,7 +50,7 @@
 | Rate limit | Redis（未設定時退回 in-memory） |
 | 備份 | tar.gz 存在 Volume 上的 `data/backups/`，可選擇上傳 S3 相容儲存 |
 | 測試 | 後端 pytest、前端 vitest |
-| CI | GitHub Actions（`.github/workflows/ci.yml`） |
+| CI | GitHub Actions：`ci.yml`（lint、測試、型別檢查、建置）、`security.yml`（套件漏洞掃描，每次 push 與每週一） |
 
 2026-02 的原始選型記錄與後來被推翻的部分見 [docs/tech-stack-decisions.md](docs/tech-stack-decisions.md)。
 
@@ -107,18 +107,27 @@ npm install
 npm run dev
 ```
 
-### 測試
+### 測試與檢查
+
+CI 跑的就是下面這些，推上去前可以先在本機跑一次。
+
 ```bash
 cd backend
 pip install -r requirements-dev.txt
+ruff check .                      # lint，規則在 ruff.toml
 pytest
+pip-audit -r requirements.txt     # 套件漏洞
 ```
 
 ```bash
 cd frontend
+npm run lint                      # ESLint，有 warning 也算失敗
 npm test
 npx tsc --noEmit
+npm audit                         # 套件漏洞
 ```
+
+Lint 只在確定是刻意的寫法時才豁免，要在那一行寫 `eslint-disable-next-line <規則> -- <原因>`（前端）或 `# noqa: <規則>`（後端）並說明原因。
 
 ## 系統架構
 

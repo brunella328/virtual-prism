@@ -1,7 +1,6 @@
 """
 Tests for #146: Auth system — rate limiting, email verification, post quota
 """
-import pytest
 import uuid
 from unittest.mock import patch
 
@@ -107,7 +106,7 @@ def test_posts_generated_quota(client):
     from app.services import users_storage
 
     res, email = _register(client)
-    user_uuid = _verify(client, email)   # login sets auth cookie on client
+    _verify(client, email)   # login sets auth cookie on client
     user = users_storage.get_user_by_email(email)
 
     # 手動設定已生成 3 篇
@@ -127,10 +126,9 @@ def test_posts_generated_quota(client):
 
 def test_posts_generated_increments(client):
     from app.services import users_storage
-    from unittest.mock import AsyncMock
 
     res, email = _register(client)
-    token = _verify(client, email)
+    _verify(client, email)
     user = users_storage.get_user_by_email(email)
     assert user.get("posts_generated", 0) == 0
 

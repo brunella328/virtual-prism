@@ -59,6 +59,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
     // localStorage 沒有登入資料：不用問後端
     if (!stored.userId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage 只有瀏覽器有，放在 render 會與預渲染不一致
       setState(stored)
       setIsLoading(false)
       return

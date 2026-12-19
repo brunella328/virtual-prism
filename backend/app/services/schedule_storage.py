@@ -58,7 +58,6 @@ IG 整合與 APScheduler 已於 f7789a0 移除，以下欄位曾被寫入為 Non
 import json
 import uuid
 import logging
-import os
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path

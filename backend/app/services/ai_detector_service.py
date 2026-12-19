@@ -7,7 +7,6 @@ Docs: https://docs.thehive.ai/docs/ai-generated-content
 
 import os
 import httpx
-from typing import Optional
 
 
 class AIDetectorService:

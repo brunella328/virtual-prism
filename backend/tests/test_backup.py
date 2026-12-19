@@ -3,7 +3,6 @@ Unit tests for backup_service — local archive creation and rotation.
 S3 upload is not tested here (requires live credentials).
 """
 import tarfile
-from pathlib import Path
 
 import pytest
 

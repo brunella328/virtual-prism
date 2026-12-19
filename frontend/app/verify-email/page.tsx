@@ -19,6 +19,7 @@ function VerifyEmailInner() {
 
     const token = searchParams.get('token')
     if (!token) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 網址參數只有瀏覽器知道
       setStatus('error')
       setErrorMsg('缺少驗證 token')
       return
@@ -36,6 +37,7 @@ function VerifyEmailInner() {
         setStatus('error')
         setErrorMsg(typeof err === 'string' ? err : '驗證失敗，請重新註冊')
       })
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 驗證碼只能用一次，只在進頁時送一次（另有 called ref 防重複）
   }, [])
 
   if (status === 'verifying') return (

@@ -101,7 +101,7 @@ def test_removed_packages_stay_removed():
 # ── 映像內的打包工具（my-first-business#639）────────────────────────────────
 
 def _dockerfile_runs():
-    return [l.strip() for l in (BACKEND / "Dockerfile").read_text().splitlines() if l.strip().startswith("RUN ")]
+    return [line.strip() for line in (BACKEND / "Dockerfile").read_text().splitlines() if line.strip().startswith("RUN ")]
 
 
 def test_image_upgrades_pip_and_setuptools_before_installing_requirements():

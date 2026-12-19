@@ -26,6 +26,7 @@ export default function LoginPage() {
 
   // 刪除帳號後導過來（#642）
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 網址參數只有瀏覽器知道，放在 render 會與預渲染不一致
     setAccountDeleted(new URLSearchParams(window.location.search).get('deleted') === '1')
   }, [])
 

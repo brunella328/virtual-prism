@@ -6,7 +6,6 @@
 其他帳號完全不受影響。
 """
 import json
-from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import bcrypt

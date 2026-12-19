@@ -2,8 +2,7 @@
 Tests — Admin Quota Adjust Endpoint
 POST /api/admin/quota/adjust
 """
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 from app.main import app
 

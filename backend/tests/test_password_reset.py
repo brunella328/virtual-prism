@@ -110,7 +110,8 @@ def test_only_the_hash_is_stored(user, sent):
 
 
 def test_token_is_long_and_random(user, sent):
-    forgot(); forgot()
+    forgot()
+    forgot()
     a, b = token_from(sent[0][1]), token_from(sent[1][1])
     assert a != b and len(a) >= 40
 
@@ -163,7 +164,8 @@ def test_link_still_works_just_before_it_expires(user, sent):
 
 
 def test_requesting_again_invalidates_the_previous_link(user, sent):
-    forgot(); forgot()
+    forgot()
+    forgot()
     first, second = token_from(sent[0][1]), token_from(sent[1][1])
     assert reset(first).status_code == 400
     assert reset(second).status_code == 200
@@ -274,7 +276,7 @@ def test_reset_password_is_ip_rate_limited():
 
 
 def test_resend_verification_is_limited_per_address():
-    u = users_storage.create_user(EMAIL, "x")
+    users_storage.create_user(EMAIL, "x")
     with patch.object(auth, "_send_verification_email") as send:
         codes = [_client().post("/api/auth/resend-verification", json={"email": EMAIL, "password": ""}).status_code for _ in range(4)]
     assert codes == [200, 200, 200, 429]

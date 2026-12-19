@@ -141,8 +141,10 @@ def test_two_changes_at_once_only_one_wins(user, monkeypatch):
     results = {}
     ts = [threading.Thread(target=lambda k, c, pw: results.__setitem__(k, change(c, new=pw).status_code), args=(k, c, pw))
           for k, c, pw in [("a", a, "First-passw0rd-1"), ("b", b, "Second-passw0rd-2")]]
-    for t in ts: t.start()
-    for t in ts: t.join(timeout=10)
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(timeout=10)
     assert sorted(results.values()) == [200, 409]
     winner = "First-passw0rd-1" if results["a"] == 200 else "Second-passw0rd-2"
     loser = "Second-passw0rd-2" if winner.startswith("First") else "First-passw0rd-1"

@@ -135,7 +135,8 @@ def test_daily_limit_and_minute_rejections_do_not_count_toward_it(two_windows):
 
 def test_retry_after_counts_down_from_the_oldest_request(two_windows):
     c = _client_as(two_windows, ALICE)
-    c.post("/x"); c.post("/x")
+    c.post("/x")
+    c.post("/x")
     _age_entries(40, cl.MINUTE)
     r = c.post("/x")
     assert 15 <= int(r.headers["Retry-After"]) <= 20
